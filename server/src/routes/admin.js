@@ -6,8 +6,8 @@ import { prisma } from '../lib/prisma.js';
 import { requireRole } from '../middleware/auth.js';
 import { writeAudit } from '../lib/audit.js';
 import { newSealCode, digestOf, buildDaySnapshot, buildEventSnapshot } from '../lib/seal.js';
-import { eventSlugId, isValidMeetingLink } from '../lib/normalize.js';
-import { isValidTimeZone } from '../lib/timezone.js';
+import { eventSlugId, isValidMeetingLink, isValidEmailShape, normalizeEmail } from '../lib/normalize.js';
+import { isValidTimeZone, formatInZone } from '../lib/timezone.js';
 import { ah } from '../lib/asyncHandler.js';
 import { resolveSchedule, dayClosesAt, REOPEN_DEFAULT_HOURS, REOPEN_MAX_HOURS } from '../lib/days.js';
 import { GEO_RADIUS_CHOICES, GEO_DEFAULT_RADIUS_M, validPoint } from '../lib/geo.js';
@@ -24,6 +24,10 @@ import { hasModule } from '../lib/plans.js';
 import { eventLimitRefusal } from '../lib/orgPlan.js';
 import { orgBaseUrl } from '../lib/tenantHost.js';
 import QRCode from 'qrcode';
+import { collectSheet, buildSheetPdf, sheetHead } from '../lib/sheetPdf.js';
+import { sendSheetEmail } from '../lib/mailer.js';
+import { brandForOrgId, brandFromOrg, emailBrand } from '../lib/brand.js';
+import { sheetShareLimiter, sheetPdfLimiter } from '../middleware/rateLimit.js';
 import { readSheetBuffer } from '../lib/readSheet.js';
 import { planImport, insertImport } from '../lib/attendanceImport.js';
 import { newSecret } from '../lib/liveCode.js';
@@ -244,6 +248,89 @@ async function findOwnEvent(req) {
 }
 
 registerDutyRoutes(adminRouter, findOwnEvent);
+
+// The attendance sheet as a PDF, to download or to send on. `contacts=0` leaves phone numbers and emails
+// off, for a copy going outside the organisation. Both routes are the event owner's only, and both are
+// written to the audit trail, because personal data leaves the system through them.
+async function sheetPdfFor(req, event, includeContacts) {
+  const [sheet, org, base] = await Promise.all([collectSheet(event), brandForOrgId(event.organisationId), orgBaseUrl(event.organisationId)]);
+  const head = sheetHead(event, brandFromOrg(org), {
+    includeContacts,
+    generatedAt: formatInZone(new Date(), event.timezone, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }),
+    preparedBy: req.user.email,
+    verifyUrl: sheet.sealCode ? `${base}/verify?code=${sheet.sealCode}` : null
+  });
+  return { pdf: await buildSheetPdf(head, sheet), people: sheet.people, head, brand: emailBrand(brandFromOrg(org)), fileName: `attendance-${event.slug}.pdf` };
+}
+
+async function shareableEvent(req, res) {
+  const event = await findOwnEvent(req);
+  if (!event) {
+    res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+    return null;
+  }
+  if (event.kind === 'DUTY_ROLL') {
+    res.status(400).json({ ok: false, error: 'NOT_ATTENDANCE', message: 'A payment sheet is shared through its own approval steps, not as an attendance sheet.' });
+    return null;
+  }
+  return event;
+}
+
+adminRouter.get('/events/:id/sheet.pdf', sheetPdfLimiter, ah(async (req, res) => {
+  const event = await shareableEvent(req, res);
+  if (!event) return;
+  const includeContacts = req.query.contacts !== '0';
+  const out = await sheetPdfFor(req, event, includeContacts);
+  await writeAudit({
+    actorId: req.user.id,
+    action: 'EVENT_SHEET_SHARED',
+    targetType: 'Event',
+    targetId: event.id,
+    metadata: { name: event.name, via: 'download', people: out.people, includeContacts },
+    req
+  });
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${out.fileName}"`, 'Cache-Control': 'no-store' });
+  res.send(out.pdf);
+}));
+
+const SHARE_MAX_RECIPIENTS = 5;
+adminRouter.post('/events/:id/share', sheetShareLimiter, ah(async (req, res) => {
+  const event = await shareableEvent(req, res);
+  if (!event) return;
+
+  const raw = Array.isArray(req.body.emails) ? req.body.emails : [];
+  const emails = [...new Set(raw.map((e) => normalizeEmail(e)).filter(Boolean))];
+  if (!emails.length) return res.status(400).json({ ok: false, error: 'NO_RECIPIENT', message: 'Enter at least one email address to send it to.' });
+  if (emails.length > SHARE_MAX_RECIPIENTS) {
+    return res.status(400).json({ ok: false, error: 'TOO_MANY', message: `You can send it to up to ${SHARE_MAX_RECIPIENTS} people at a time.` });
+  }
+  const bad = emails.find((e) => !isValidEmailShape(e));
+  if (bad) return res.status(400).json({ ok: false, error: 'BAD_EMAIL', message: `"${bad}" does not look like an email address.` });
+  const note = String(req.body.note || '').trim().slice(0, 500);
+  const includeContacts = req.body.includeContacts !== false;
+
+  const out = await sheetPdfFor(req, event, includeContacts);
+  // One message each, so nobody sees who else got it.
+  const results = await Promise.allSettled(
+    emails.map((to) => sendSheetEmail(to, { eventName: event.name, when: out.head.when, venue: out.head.venue, people: out.people, note, senderEmail: req.user.email, pdf: out.pdf, fileName: out.fileName }, out.brand))
+  );
+  const sent = emails.filter((_, i) => results[i].status === 'fulfilled');
+  const failed = emails.filter((_, i) => results[i].status === 'rejected');
+  if (sent.length) {
+    await writeAudit({
+      actorId: req.user.id,
+      action: 'EVENT_SHEET_SHARED',
+      targetType: 'Event',
+      targetId: event.id,
+      metadata: { name: event.name, via: 'email', people: out.people, includeContacts, recipients: sent, failedCount: failed.length },
+      req
+    });
+  }
+  if (!sent.length) {
+    return res.status(502).json({ ok: false, error: 'SEND_FAILED', message: 'The email could not be sent just now. Download the PDF and send it yourself, or try again in a moment.' });
+  }
+  res.json({ ok: true, sent, failed });
+}));
 
 // Add people from an uploaded Excel/CSV list to an event, for the ones who attended but never used the
 // sign-in sheet. One endpoint, two steps: without `apply` it only reads the file and says who would be

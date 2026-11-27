@@ -34,6 +34,25 @@ export const forgotPasswordLimiter = rateLimit({
   message: { ok: false, error: 'TOO_MANY_ATTEMPTS', message: 'Too many requests. Try again later.' }
 });
 
+// Sending a sheet by email makes the platform send mail to addresses the organiser picked, so it is slow
+// on purpose: a few a minute, a modest number an hour, so it cannot be used to spray people.
+export const sheetShareLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: Number(process.env.SHEET_SHARE_RATE_LIMIT) || 12,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'TOO_MANY_REQUESTS', message: 'You have shared a lot of sheets in the last hour. Please try again later.' }
+});
+
+// Making the PDF takes real work (every signature is drawn), so it is limited too.
+export const sheetPdfLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'TOO_MANY_REQUESTS', message: 'Too many PDFs requested. Wait a few minutes and try again.' }
+});
+
 export const attendanceLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 20,

@@ -22,9 +22,9 @@ function recordDelivery(brand, kind, ok, message) {
   prisma.emailDelivery.create({ data: { organisationSlug: brand ? brand.slug : null, kind: kind || 'other', ok, error } }).catch(() => {});
 }
 
-async function sendViaBrevo({ to, subject, html, brand, kind }) {
+async function sendViaBrevo({ to, subject, html, brand, kind, replyTo, attachment }) {
   try {
-    await sendViaBrevoRaw({ to, subject, html, brand });
+    await sendViaBrevoRaw({ to, subject, html, brand, replyTo, attachment });
     recordDelivery(brand, kind, true);
   } catch (err) {
     recordDelivery(brand, kind, false, err.message);
@@ -32,7 +32,7 @@ async function sendViaBrevo({ to, subject, html, brand, kind }) {
   }
 }
 
-async function sendViaBrevoRaw({ to, subject, html, brand }) {
+async function sendViaBrevoRaw({ to, subject, html, brand, replyTo, attachment }) {
   const apiKey = process.env.BREVO_API_KEY;
   if (!apiKey) throw new Error('BREVO_API_KEY is not configured');
 
@@ -47,7 +47,11 @@ async function sendViaBrevoRaw({ to, subject, html, brand }) {
       sender: { name: brand.productName ? `${brand.orgName} — ${brand.productName}` : brand.orgName, email: process.env.GMAIL_SENDER_ADDRESS },
       to: [{ email: to }],
       subject,
-      htmlContent: html
+      htmlContent: html,
+      // A reply goes to the person who sent it from the platform, not to the platform's own address.
+      ...(replyTo ? { replyTo: { email: replyTo } } : {}),
+      // [{ name, content }] with content as base64: how a PDF rides along.
+      ...(attachment ? { attachment } : {})
     })
   });
 
@@ -324,6 +328,36 @@ export async function sendChainAnchorEmail(toEmail, head, brandIn = null) {
   `);
   await sendViaBrevo({ to: toEmail, subject: `${brand.orgName} audit anchor — ${head.count} entries`, html, brand, kind: 'anchor' });
 }
+// An organiser sending an attendance sheet on to someone, with the PDF attached. It says who sent it,
+// for which event and how many signed in, and carries the organiser's own note if they wrote one. A reply
+// goes to the organiser. Never carries names or contact details in the body, only in the attachment.
+export async function sendSheetEmail(toEmail, d, brandIn = null) {
+  const brand = brandOf(brandIn);
+  const rows = [
+    ['Event', d.eventName],
+    d.when ? ['When', d.when] : null,
+    d.venue ? ['Where', d.venue] : null,
+    ['Signed in', String(d.people)]
+  ].filter(Boolean);
+  const table = rows.map(([k, v]) => `<tr><td style="padding:3px 14px 3px 0;color:#888;vertical-align:top;">${escapeHtml(k)}</td><td><strong>${escapeHtml(v)}</strong></td></tr>`).join('');
+  const html = wrapHtml(brand, `
+    <p style="font-size:15px;font-weight:700;color:#1a1a1a;margin:0 0 6px;">Attendance sheet attached</p>
+    <p style="font-size:13.5px;color:#333;"><strong>${escapeHtml(d.senderEmail)}</strong> has sent you the attendance sheet for this event as a PDF.</p>
+    ${d.note ? `<p style="font-size:13px;color:#333;background:#f4f4f4;padding:10px 12px;border-radius:4px;white-space:pre-line;">&ldquo;${escapeHtml(d.note)}&rdquo;</p>` : ''}
+    <table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px;color:#1a1a1a;margin:14px 0;">${table}</table>
+    <p style="font-size:11.5px;color:#888;">The PDF may contain people's names, phone numbers and signatures. Please keep it to those who need it. Reply to this email to reach the sender.</p>
+  `);
+  await sendViaBrevo({
+    to: toEmail,
+    subject: `Attendance sheet: ${d.eventName}`,
+    html,
+    brand,
+    kind: 'sheet',
+    replyTo: d.senderEmail,
+    attachment: [{ name: d.fileName, content: d.pdf.toString('base64') }]
+  });
+}
+
 // Told to the person who has to act next on a payment sheet, or to the preparer when it comes
 // back or is paid. Carries the sheet's name and one button, never the names or pay of the people on it.
 const DUTY_COPY = {
