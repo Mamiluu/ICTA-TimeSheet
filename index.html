@@ -2539,7 +2539,8 @@
 
   function beginFlag(row){
     row.flagging = true;
-    row._flagReason = '';
+    // An entry the system already marked as a repeat arrives with its reason filled in; edit it if needed.
+    row._flagReason = row.dupOf ? 'Repeat entry: same person as ' + row.dupOf.name + ' who signed in earlier.' : '';
     render();
     var box = rosterBody.querySelector('.flag-reason-box textarea');
     if(box) box.focus();
