@@ -283,10 +283,10 @@ adminRouter.get('/events/:id/sheet.pdf', sheetPdfLimiter, ah(async (req, res) =>
   const out = await sheetPdfFor(req, event, includeContacts);
   await writeAudit({
     actorId: req.user.id,
-    action: 'EVENT_SHEET_SHARED',
+    action: 'EVENT_SHEET_PDF_CREATED',
     targetType: 'Event',
     targetId: event.id,
-    metadata: { name: event.name, via: 'download', people: out.people, includeContacts },
+    metadata: { name: event.name, people: out.people, includeContacts },
     req
   });
   res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${out.fileName}"`, 'Cache-Control': 'no-store' });

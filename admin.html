@@ -203,6 +203,31 @@
   .im-day{ display:flex; align-items:center; gap:8px; font-size:13px; margin:0 0 12px; }
   .im-day select{ font:inherit; padding:7px 9px; border:1px solid #000; border-radius:8px; margin:0; width:auto; }
   .im-done{ font-size:14px; line-height:1.55; margin:4px 0 10px; }
+  /* Share the sheet */
+  .rm-card.sh-card{ max-width:520px; max-height:92vh; overflow:auto; }
+  .sh-for{ display:flex; align-items:baseline; gap:8px; margin:0 0 14px; padding:0 0 12px; border-bottom:1px solid #000; font-size:13px; }
+  .sh-for strong{ font-size:14px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sh-for span{ color:#666; white-space:nowrap; }
+  .sh-contacts{ display:flex; gap:10px; align-items:flex-start; margin:0 0 14px; font-size:13px; line-height:1.45; cursor:pointer; }
+  .sh-contacts input{ width:auto; margin:3px 0 0; flex:none; }
+  .sh-contacts small{ display:block; color:#666; font-size:12px; margin-top:1px; }
+  .sh-opt{ border:1px solid #000; border-radius:10px; margin:0 0 10px; }
+  .sh-opt > .sh-head{ display:flex; align-items:center; gap:12px; padding:11px 13px; }
+  .sh-opt .sh-what{ flex:1; min-width:0; }
+  .sh-opt .sh-what b{ display:block; font-size:14px; }
+  .sh-opt .sh-what span{ display:block; font-size:12px; color:#666; margin-top:2px; line-height:1.4; }
+  .sh-opt button.sh-go{ font:inherit; font-size:13px; font-weight:600; padding:7px 13px; border:1px solid #000; background:#fff; border-radius:8px; cursor:pointer; white-space:nowrap; }
+  .sh-opt button.sh-go.primary{ background:var(--c-accent, #c8102e); border-color:var(--c-accent, #c8102e); color:#fff; }
+  .sh-opt button.sh-go:disabled{ opacity:.6; cursor:default; }
+  .sh-body{ display:none; padding:0 13px 13px; border-top:1px dashed #999; margin-top:2px; padding-top:12px; }
+  .sh-opt.open .sh-body{ display:block; }
+  .sh-body input[type=text], .sh-body textarea{ width:100%; font:inherit; font-size:13px; padding:8px 10px; border:1px solid #000; border-radius:8px; margin:0 0 8px; background:#fff; }
+  .sh-body textarea{ resize:vertical; min-height:54px; }
+  .sh-body .sh-note{ font-size:12px; color:#666; line-height:1.45; margin:0 0 8px; }
+  .sh-status{ font-size:13px; line-height:1.45; margin:4px 0 0; min-height:18px; }
+  .sh-status.ok{ color:#0a6b35; font-weight:600; }
+  .sh-status.bad{ color:#a40d25; font-weight:600; }
+  .sh-fine{ font-size:11.5px; color:#666; line-height:1.45; margin:10px 0 0; }
 
   .door-status{ display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 12px; margin:0 0 14px; border:1px solid #e3e3e3; border-radius:9px; background:#fafafa; }
   .door-status .spacer{ flex:1; }
@@ -691,6 +716,47 @@
       <button type="button" class="primary" id="imGo" style="display:none;">Add people</button>
       <button type="button" id="imClose">Close</button>
     </div>
+  </div>
+</div>
+<div class="rm-backdrop" id="shareModal" role="dialog" aria-modal="true" aria-labelledby="shTitle">
+  <div class="rm-card sh-card">
+    <h3 id="shTitle">Share the sheet</h3>
+    <div class="sh-for"><strong id="shName"></strong><span id="shCount"></span></div>
+    <label class="sh-contacts">
+      <input type="checkbox" id="shContacts" checked>
+      <span>Include phone numbers and emails<small>Untick this for a copy that only needs to show who attended and their signatures.</small></span>
+    </label>
+
+    <div class="sh-opt" id="shEmailOpt">
+      <div class="sh-head">
+        <div class="sh-what"><b>Email it</b><span>Sent as a PDF to anyone you choose, Gmail, Outlook or a work address. Replies come to you.</span></div>
+        <button type="button" class="sh-go" id="shEmailToggle">Write email</button>
+      </div>
+      <form class="sh-body" id="shEmailForm" autocomplete="off">
+        <input type="text" id="shTo" placeholder="name@company.com, another@company.com" aria-label="Send to">
+        <textarea id="shNote" maxlength="500" placeholder="Add a note (optional)" aria-label="Note"></textarea>
+        <p class="sh-note">Up to 5 addresses. Each person gets their own email, so nobody sees who else received it.</p>
+        <button type="submit" class="sh-go primary" id="shSend">Send PDF</button>
+      </form>
+    </div>
+
+    <div class="sh-opt" id="shAppOpt">
+      <div class="sh-head">
+        <div class="sh-what"><b>WhatsApp or another app</b><span id="shAppHelp">Opens the share menu on your phone or computer: WhatsApp, Gmail, Outlook, Teams and more.</span></div>
+        <button type="button" class="sh-go" id="shApp">Share</button>
+      </div>
+    </div>
+
+    <div class="sh-opt">
+      <div class="sh-head">
+        <div class="sh-what"><b>Download the PDF</b><span>Save it to this device to print or send yourself.</span></div>
+        <button type="button" class="sh-go" id="shDownload">Download</button>
+      </div>
+    </div>
+
+    <p class="sh-status" id="shStatus" role="status" aria-live="polite"></p>
+    <p class="sh-fine">The PDF holds people's names and signatures. Every PDF, email and share is recorded in My activity.</p>
+    <div class="rm-actions"><button type="button" class="primary" id="shClose">Done</button></div>
   </div>
 </div>
 <script src="assets/api.js"></script>
@@ -1784,6 +1850,7 @@
         if(navigator.clipboard) navigator.clipboard.writeText(kioskUrl);
       }));
       menu.appendChild(menuItem('Import attendees', function(){ openImportModal(ev); }));
+      menu.appendChild(menuItem('Share sheet', function(){ openShareModal(ev); }));
       menu.appendChild(menuItem('Export CSV', function(b){ exportEventCsv(ev, b); }));
       menu.appendChild(menuItem('Print sheet', function(b){ printEventSheet(ev, b); }));
       menu.appendChild(menuItem('Claim pack', function(){ window.open('claim-pack?event=' + encodeURIComponent(ev.id), '_blank'); }));
@@ -2236,6 +2303,100 @@
       document.getElementById('imClose').textContent = 'Done';
       loadEvents(); loadAudit();
     }).catch(function(){ imGo.disabled = false; imFail('Network error — could not reach the backend.'); });
+  });
+
+  // --- Share the sheet: email it as a PDF, send it through any app (WhatsApp, Outlook...), or download it ---
+  var shBackdrop = document.getElementById('shareModal');
+  var shContacts = document.getElementById('shContacts'), shStatus = document.getElementById('shStatus');
+  var shEmailOpt = document.getElementById('shEmailOpt'), shAppBtn = document.getElementById('shApp');
+  var shEvent = null, shFile = null; // shFile: a PDF already made for the current "include contacts" choice
+
+  function shSay(msg, kind){ shStatus.textContent = msg || ''; shStatus.className = 'sh-status' + (kind ? ' ' + kind : ''); }
+  function shPdfPath(){ return '/api/admin/events/' + encodeURIComponent(shEvent.id) + '/sheet.pdf' + (shContacts.checked ? '' : '?contacts=0'); }
+  function shReset(){
+    shFile = null; shSay('');
+    shAppBtn.textContent = 'Share'; shAppBtn.classList.remove('primary'); shAppBtn.disabled = false;
+  }
+  function openShareModal(ev){
+    shEvent = ev; shContacts.checked = true; shReset();
+    document.getElementById('shName').textContent = ev.name;
+    document.getElementById('shCount').textContent = (ev.count || 0) + (ev.count === 1 ? ' person' : ' people');
+    shEmailOpt.classList.remove('open'); document.getElementById('shEmailToggle').textContent = 'Write email';
+    document.getElementById('shTo').value = ''; document.getElementById('shNote').value = '';
+    shBackdrop.classList.add('open');
+  }
+  function closeShareModal(){ shBackdrop.classList.remove('open'); shEvent = null; shFile = null; }
+  document.getElementById('shClose').addEventListener('click', closeShareModal);
+  shBackdrop.addEventListener('click', function(e){ if(e.target === shBackdrop) closeShareModal(); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && shBackdrop.classList.contains('open')) closeShareModal(); });
+  // A PDF made with phone numbers in is not the one to send once that is ticked off, so start again.
+  shContacts.addEventListener('change', shReset);
+
+  document.getElementById('shEmailToggle').addEventListener('click', function(){
+    var open = shEmailOpt.classList.toggle('open');
+    this.textContent = open ? 'Hide' : 'Write email';
+    if(open) document.getElementById('shTo').focus();
+  });
+
+  document.getElementById('shEmailForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    var emails = document.getElementById('shTo').value.split(/[\s,;]+/).map(function(s){ return s.trim(); }).filter(Boolean);
+    if(!emails.length){ shSay('Type at least one email address.', 'bad'); return; }
+    var btn = document.getElementById('shSend'); btn.disabled = true; btn.textContent = 'Sending…'; shSay('Making the PDF and sending it…');
+    API.post('/api/admin/events/' + encodeURIComponent(shEvent.id) + '/share', { emails: emails, note: document.getElementById('shNote').value, includeContacts: shContacts.checked }).then(function(r){
+      btn.disabled = false; btn.textContent = 'Send PDF';
+      if(!r.data.ok){ shSay(r.data.message || 'Could not send it.', 'bad'); return; }
+      var failed = (r.data.failed || []).length;
+      shSay('Sent to ' + r.data.sent.join(', ') + (failed ? '. Could not reach ' + r.data.failed.join(', ') + '.' : '.'), failed ? 'bad' : 'ok');
+      if(!failed){ document.getElementById('shTo').value = ''; document.getElementById('shNote').value = ''; }
+      loadAudit();
+    }).catch(function(){ btn.disabled = false; btn.textContent = 'Send PDF'; shSay('Network error — could not reach the backend.', 'bad'); });
+  });
+
+  // Fetches the PDF as a file. A failed request comes back as JSON with a reason, which is shown as it is.
+  function shMakePdf(){
+    return fetch(shPdfPath(), { credentials: 'include' }).then(function(res){
+      if(!res.ok) return res.json().catch(function(){ return {}; }).then(function(j){ throw new Error(j.message || 'Could not make the PDF.'); });
+      return res.blob();
+    }).then(function(blob){ return new File([blob], 'attendance-' + shEvent.slug + '.pdf', { type: 'application/pdf' }); });
+  }
+  function shSaveFile(file){
+    var a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+  }
+
+  document.getElementById('shDownload').addEventListener('click', function(){
+    var b = this; b.disabled = true; shSay('Making the PDF…');
+    shMakePdf().then(function(file){ shSaveFile(file); shSay('Downloaded ' + file.name + '.', 'ok'); loadAudit(); })
+      .catch(function(err){ shSay(err.message || 'Could not make the PDF.', 'bad'); })
+      .then(function(){ b.disabled = false; });
+  });
+
+  // Phones allow the share menu only straight after a tap, and making the PDF takes a moment. So the first
+  // tap makes the PDF and the button turns into "Choose app"; the second tap opens the menu. Where the
+  // browser cannot share a file (most desktop browsers), the PDF is saved and WhatsApp opens with a
+  // ready-written message to attach it to.
+  shAppBtn.addEventListener('click', function(){
+    if(shFile){
+      var f = shFile;
+      navigator.share({ files: [f], title: shEvent.name, text: 'Attendance sheet: ' + shEvent.name }).then(function(){ shSay('Shared.', 'ok'); })
+        .catch(function(err){ if(err && err.name !== 'AbortError') shSay('Your device could not open the share menu. Use Download instead.', 'bad'); });
+      return;
+    }
+    shAppBtn.disabled = true; shAppBtn.textContent = 'Preparing…'; shSay('Making the PDF…');
+    shMakePdf().then(function(file){
+      loadAudit();
+      shAppBtn.disabled = false;
+      if(navigator.canShare && navigator.canShare({ files: [file] })){
+        shFile = file; shAppBtn.textContent = 'Choose app'; shAppBtn.classList.add('primary');
+        shSay('The PDF is ready. Tap “Choose app” to send it.', 'ok');
+        return;
+      }
+      shSaveFile(file); shAppBtn.textContent = 'Share';
+      window.open('https://wa.me/?text=' + encodeURIComponent('Attendance sheet for ' + shEvent.name + ' (' + (shEvent.count || 0) + ' signed in). The PDF is attached.'), '_blank', 'noopener');
+      shSay('The PDF was saved to this device and WhatsApp opened. Attach the saved file ' + file.name + ' to your message.', 'ok');
+    }).catch(function(err){ shAppBtn.disabled = false; shAppBtn.textContent = 'Share'; shSay(err.message || 'Could not make the PDF.', 'bad'); });
   });
 
   function deleteEvent(ev, deleteBtn){

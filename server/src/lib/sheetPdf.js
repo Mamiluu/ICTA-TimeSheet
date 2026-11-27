@@ -27,7 +27,7 @@ const MUTED = '#555555';
 
 // Helvetica (built into every PDF reader) covers Latin text and common punctuation. Anything else would
 // print as a blank box, so it becomes a question mark rather than silently vanishing.
-const latin = (s) => String(s ?? '').replace(/[^\u0000-ÿ–—‘’“”•…]/g, '?');
+const latin = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/[^ -ÿ–—‘’“”•…]/g, '?');
 
 // Everything the sheet shows, for one event. Retired entries are left out. For a multi-day event each
 // day lists the people who signed that day, with that day's signature.
@@ -89,8 +89,8 @@ export function buildSheetPdf(head, sheet) {
     const withContacts = head.includeContacts !== false;
     // Column widths as shares of the table width: a person's contact details are optional.
     const shape = withContacts
-      ? [['#', 0.03], ['Name', 0.2], ['Organization', 0.17], ['Phone', 0.115], ['Email', 0.205], ['Photo / video', 0.075], ['Signature', 0.205]]
-      : [['#', 0.04], ['Name', 0.27], ['Organization', 0.27], ['Photo / video', 0.11], ['Signature', 0.31]];
+      ? [['#', 0.03], ['Name', 0.2], ['Organization', 0.17], ['Phone', 0.115], ['Email', 0.205], ['Consent', 0.075], ['Signature', 0.205]]
+      : [['#', 0.04], ['Name', 0.27], ['Organization', 0.27], ['Consent', 0.11], ['Signature', 0.31]];
     const cols = [];
     let cx = M;
     for (const [label, share] of shape) {
@@ -105,7 +105,7 @@ export function buildSheetPdf(head, sheet) {
     function tableHead() {
       doc.save().rect(M, y, W, 20).fill('#f1f1f1').restore();
       doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK);
-      for (const c of cols) doc.text(c.label.toUpperCase(), c.x + 5, y + 6.5, { width: c.w - 8, lineBreak: false });
+      for (const c of cols) doc.text(c.label.toUpperCase(), c.x + 5, y + 6.5, { width: c.w - 8, height: 10, ellipsis: true, lineBreak: false });
       doc.lineWidth(0.7).strokeColor(BLACK).rect(M, y, W, 20).stroke();
       for (const c of cols.slice(1)) doc.moveTo(c.x, y).lineTo(c.x, y + 20).stroke();
       y += 20;
@@ -160,7 +160,8 @@ export function buildSheetPdf(head, sheet) {
         cell('Phone', p.phone, { size: 8.5 });
         cell('Email', p.email, { size: 8 });
       }
-      cell('Photo / video', p.consent === true ? 'Yes' : p.consent === false ? 'No' : 'Not recorded', { size: 8, color: p.consent === false ? '#8a1c1c' : INK });
+      // "Consent" is to being photographed and recorded at the event, as on the printed sheet.
+      cell('Consent', p.consent === true ? 'Yes' : p.consent === false ? 'No' : 'Not recorded', { size: 8, color: p.consent === false ? '#8a1c1c' : INK });
 
       const sc = colOf('Signature');
       const png = signatureBuffer(p.signature);
