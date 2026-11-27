@@ -310,6 +310,21 @@
   .status-chip.active .dot{ color:#0a7a3a; }
   .status-chip.flagged .dot{ color:#7a4e00; }
   .status-chip.retired .dot{ color:#7a1717; }
+  /* Organiser only: this row looks like someone who signed in earlier. */
+  .dup-chip{
+    display:block;
+    margin:0 0 5px;
+    padding:3px 6px;
+    border:1px solid #000;
+    border-radius:3px;
+    background:#fff6e0;
+    color:#000;
+    font-size:10px;
+    font-weight:700;
+    line-height:1.3;
+    cursor:pointer;
+    text-align:left;
+  }
 
   .action-group{
     display:inline-flex;
@@ -953,6 +968,7 @@
     <select id="rosterStatusFilter">
       <option value="OPEN">All open records</option>
       <option value="ACTIVE">Active only</option>
+      <option value="DUPLICATES">Possible repeats</option>
       <option value="FLAGGED_FOR_REMOVAL">Flagged for removal</option>
       <option value="RETIRED">Retired</option>
       <option value="EVERYTHING">Everything</option>
@@ -1479,6 +1495,7 @@
   // long roster by eye.
   var searchQuery = '';
   var statusFilter = 'OPEN';
+  var dupTargets = {}; // id of an earlier entry -> true when a later one looks like it (rebuilt on each load)
   var currentPage = 1;
   var PAGE_SIZE = 20;
 
@@ -1493,6 +1510,8 @@
     var status = row.status || 'ACTIVE';
     if(statusFilter === 'EVERYTHING') return true;
     if(statusFilter === 'OPEN') return status !== 'RETIRED';
+    // Both entries of a pair: the one marked, and the earlier one it points at, so they sit side by side.
+    if(statusFilter === 'DUPLICATES') return status !== 'RETIRED' && (!!row.dupOf || dupTargets[row.id]);
     return status === statusFilter;
   }
 
@@ -2046,6 +2065,15 @@
         chip.appendChild(document.createTextNode(chipLabel));
         if(row.statusReason) chip.title = 'Reason: ' + row.statusReason;
         actionTd.appendChild(chip);
+        if(isAdmin && row.dupOf && row.status !== 'RETIRED'){
+          var dup = document.createElement('button');
+          dup.type = 'button';
+          dup.className = 'dup-chip';
+          dup.textContent = (row.dupOf.sure ? 'Same person as ' : 'Looks like ') + row.dupOf.name;
+          dup.title = 'This entry matches someone who signed in earlier. If it is a repeat, flag it for removal. Tap to filter to possible repeats.';
+          dup.addEventListener('click', function(){ statusFilter = 'DUPLICATES'; rosterStatusFilterSelect.value = 'DUPLICATES'; currentPage = 1; render(); });
+          actionTd.appendChild(dup);
+        }
 
         // Every action for this row lives in one segmented icon toolbar,
         // not a scattered mix of text links -- what's inside it changes
@@ -2267,10 +2295,12 @@
     return check.normalizedPhone;
   }
 
-  function submitRow(row){
+  // confirmSimilar is set only on the organiser's second try, after the server said this entry looks like
+  // someone already on the sheet and the organiser confirmed it is a different person.
+  function submitRow(row, confirmSimilar){
     // Guards against double-submit from a double-click/double-tap that lands
     if(row.submitting || row.submitted) return;
-    var normalizedPhone = passesSubmitChecks(row);
+    var normalizedPhone = confirmSimilar ? validateRow(row).normalizedPhone : passesSubmitChecks(row);
     if(normalizedPhone === false) return;
     if(normalizedPhone) row.phone = normalizedPhone;
     if(!row.clientId) row.clientId = generateClientId();
@@ -2304,6 +2334,7 @@
       signature: row.sign || '',
       photoVideoConsent: row.consent
     };
+    if(confirmSimilar) payload.confirmSimilar = true;
     whereAmI().then(function(loc){
       if(loc) payload.location = loc;
       return fetch(API_BASE + '/api/events/' + encodeURIComponent(eventId) + '/attendance', {
@@ -2326,6 +2357,10 @@
         } else {
           save();
           render();
+          if(data && data.error === 'LOOKALIKE' && data.canOverride && isAdmin && !confirmSimilar){
+            if(window.confirm(data.message + '\n\nPress OK only if this is a different person.')) submitRow(row, true);
+            return;
+          }
           alert((data && data.message) || 'Could not submit — please try again.');
         }
       })
@@ -2699,6 +2734,7 @@
   // uses, reattaching whatever clientId/editing-state this device already
   // had for that row so an in-progress edit is never clobbered by a poll.
   function toLocalRow(rr, clientIdByRowId, editingById){
+    if(rr.possibleDuplicateOf) dupTargets[rr.possibleDuplicateOf.id] = true;
     if(editingById[rr.id]){
       // Preserves the object identity for a row with in-progress local UI
       // state (editing, an open flag-reason box, an expanded history
@@ -2710,6 +2746,8 @@
       kept.status = rr.status || 'ACTIVE';
       kept.statusReason = rr.statusReason || '';
       kept.daySigs = rr.daySignatures || [];
+      kept.dupOf = rr.possibleDuplicateOf || null;
+      if(kept.dupOf) dupTargets[kept.dupOf.id] = true;
       return kept;
     }
     return {
@@ -2725,6 +2763,7 @@
       hasPendingSignatureRequest: !!rr.hasPendingSignatureRequest,
       status: rr.status || 'ACTIVE',
       statusReason: rr.statusReason || '',
+      dupOf: rr.possibleDuplicateOf || null,
       // Stays null (not coerced to false) when the server has no answer on
       // file -- a legacy imported row with consent genuinely never asked
       // must not render as though the attendee actively declined.
@@ -2784,6 +2823,7 @@
           // hands back the full roster (see canManageEvent in public.js) --
           // same reconcile-everything behavior as before the privacy
           // change, kept exclusively for this gated, audited case.
+          dupTargets = {};
           var remoteRows = data.rows.map(function(rr){ return toLocalRow(rr, clientIdByRowId, editingById); });
           state.rows = remoteRows.concat(drafts);
           ensureDraftRow();

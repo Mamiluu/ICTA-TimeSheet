@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import QRCode from 'qrcode';
 import { prisma } from '../lib/prisma.js';
 import { normalizePhone, normalizeEmail, isValidEmailShape } from '../lib/normalize.js';
+import { findLookalike, markLookalikes } from '../lib/lookalike.js';
 import { attendanceLimiter, checkInLimiter, liveCodeLimiter } from '../middleware/rateLimit.js';
 import { ah } from '../lib/asyncHandler.js';
 import { SIGNATURE_REQUEST_TTL_MS, EVENT_LINK_VISIBILITY_MS } from '../lib/constants.js';
@@ -96,6 +97,34 @@ export function missingAttendeeField(body) {
   if (!String(body.org || '').trim()) return 'organization';
   if (!isValidEmailShape(String(body.email || '').trim())) return 'email address';
   return null;
+}
+
+// Refuses a sign-in or edit that looks like someone already on the sheet (see lib/lookalike.js).
+// Returns the JSON to send back, or null to carry on. A visitor is told only that a close match exists,
+// never whose or which detail: the roster is sealed from visitors, and naming the person or the field
+// would let anyone probe who attended. The organiser who manages the event is told who, and may confirm
+// it is a different person (confirmSimilar) -- a visitor cannot, and is told to ask the organiser.
+async function lookalikeRefusal(event, req, candidate, exceptId, confirmSimilar) {
+  const rows = await prisma.attendance.findMany({
+    where: { eventId: event.id, status: { not: 'RETIRED' } },
+    select: { id: true, name: true, organization: true, email: true, emailNormalized: true, phoneNormalized: true, status: true }
+  });
+  const hit = findLookalike(candidate, rows, exceptId);
+  if (!hit) return null;
+  const manage = canManageEvent(req.user, event);
+  // Only a close-but-not-identical match can be confirmed as "a different person"; the same inbox or the
+  // same phone number cannot, which is the rule the database holds for exact repeats.
+  if (manage && confirmSimilar && hit.level === 'LIKELY') return null;
+  if (manage) {
+    const who = hit.row.name + (hit.row.organization ? ` (${hit.row.organization})` : '');
+    const how = hit.level === 'SAME_MAILBOX' ? 'the same email inbox' : hit.level === 'SAME_PHONE' ? 'the same phone number' : 'the same name with a phone number or email that is almost identical';
+    return { ok: false, error: 'LOOKALIKE', canOverride: hit.level === 'LIKELY', message: `This looks like ${who}, who is already on the sheet: ${how}. If it is the same person, do not add them again.` };
+  }
+  return {
+    ok: false,
+    error: 'LOOKALIKE',
+    message: 'Someone with details almost identical to these has already signed in for this event, so this entry was not added. Each person signs once. If that was you, you are already recorded: use Edit on your own entry from the device you signed in on. If you are a different person, ask the organiser to add you.'
+  };
 }
 
 function publicRow(r) {
@@ -315,7 +344,15 @@ publicRouter.get('/events/:slug', ah(async (req, res) => {
       closesAt: dayClosesAt(d),
       open: dayIsOpen(d)
     })),
-    rows: attendance.map(publicRow),
+    // For the organiser only (a visitor gets no rows at all): a row that looks like someone who signed in
+    // earlier is marked with who, so a repeat that slipped in before the check existed is easy to find.
+    rows: (() => {
+      const marks = markLookalikes(attendance);
+      return attendance.map((r) => {
+        const m = marks.get(r.id);
+        return m ? { ...publicRow(r), possibleDuplicateOf: { id: m.row.id, name: m.row.name, sure: m.level !== 'LIKELY' } } : publicRow(r);
+      });
+    })(),
     live: manage ? undefined : liveStateFor(event, req.query.k),
     submittedCount,
     capacity: cap,
@@ -657,6 +694,11 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
     return res.json({ ok: false, error: 'EVENT_FULL', message: 'This event has reached its maximum of ' + cap + ' attendees.' });
   }
 
+  // The same person again with one detail changed (a phone digit, an email letter, a Gmail dot) passes the
+  // exact-match rule below, so look for a close match before saving. See lib/lookalike.js.
+  const lookalike = await lookalikeRefusal(event, req, { name: req.body.name, email: req.body.email, emailNormalized, phoneNormalized }, null, req.body.confirmSimilar === true);
+  if (lookalike) return res.json(lookalike);
+
   // A new person signs the day they actually arrived on, not always day 1.
   await ensureFirstDay(event);
   const signingDay = pickSigningDay(await prisma.eventDay.findMany({ where: { eventId: event.id }, orderBy: { position: 'asc' } }));
@@ -885,6 +927,10 @@ publicRouter.patch('/events/:slug/attendance/:clientId', attendanceLimiter, ah(a
     return res.json({ ok: false, error: 'MISSING_CONSENT', message: 'Please indicate whether you consent to being photographed/recorded before saving.' });
   }
   const emailNormalized = normalizeEmail(req.body.email);
+  // Editing is not a way round the duplicate check: changing a detail so this row resembles someone else's
+  // is refused the same way. The person's own row is left out of the comparison.
+  const lookalike = await lookalikeRefusal(event, req, { name: req.body.name, email: req.body.email, emailNormalized, phoneNormalized }, existing.id, false);
+  if (lookalike) return res.json(lookalike);
   const firstDay = await anchorDayFor(existing.id, event);
   const signature = String(req.body.signature || '');
 
