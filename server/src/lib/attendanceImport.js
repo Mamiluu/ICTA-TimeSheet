@@ -17,6 +17,7 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from './prisma.js';
 import { normalizePhone, normalizeEmail, isValidEmailShape } from './normalize.js';
+import { phoneProblem } from './phoneCheck.js';
 
 export const MAX_IMPORT_ROWS = 1000;
 
@@ -105,8 +106,9 @@ export async function planImport(eventId, sheet) {
       continue;
     }
     const phoneNormalized = normalizePhone(rawPhone);
-    if (!phoneNormalized) {
-      skipped.push({ rowNum, name, why: rawPhone ? `"${rawPhone}" is not a valid Kenyan phone number` : 'no phone number' });
+    const phoneIssue = rawPhone ? phoneProblem(rawPhone) : null;
+    if (!rawPhone || phoneIssue) {
+      skipped.push({ rowNum, name, why: rawPhone ? `phone "${rawPhone}": ${phoneIssue.message.replace(/\.$/, '')}` : 'no phone number' });
       continue;
     }
     if (email && !isValidEmailShape(email)) {

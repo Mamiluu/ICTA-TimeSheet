@@ -310,6 +310,7 @@
   .status-chip.active .dot{ color:#0a7a3a; }
   .status-chip.flagged .dot{ color:#7a4e00; }
   .status-chip.retired .dot{ color:#7a1717; }
+  .field-hint{ margin-top:3px; font-size:10.5px; line-height:1.35; font-weight:700; color:#a40d25; }
   /* Organiser only: this row looks like someone who signed in earlier. */
   table.roster td.rowdel button.dup-chip:not(.submit-btn){
     display:block;
@@ -655,7 +656,7 @@
 
   @media print{
     body{ background:#fff; padding:0; }
-    .toolbar, .hint, footer.credit, .closing-soon-banner, .roster-controls, .roster-pagination, table.roster .action-col, table.roster td.rowdel, table.roster td.sign-cell button{ display:none !important; }
+    .toolbar, .hint, .field-hint, footer.credit, .closing-soon-banner, .roster-controls, .roster-pagination, table.roster .action-col, table.roster td.rowdel, table.roster td.sign-cell button{ display:none !important; }
     .sheet{ max-width:100%; padding:10px 18px; }
     .roster-scroll{ overflow:visible; }
     table.roster{ table-layout:auto; }
@@ -1839,7 +1840,7 @@
         textarea.inputMode = field === 'email' ? 'email' : (field === 'phone' ? 'tel' : 'text');
         var displayValue = field === 'phone' ? displayPhone(row[field]) : row[field];
         textarea.value = displayValue;
-        textarea.placeholder = field === 'name' ? 'Full name' : field === 'org' ? 'Organization' : field === 'email' ? 'name@example.com' : '0712345678 or +254712345678';
+        textarea.placeholder = field === 'name' ? 'Full name' : field === 'org' ? 'Organization' : field === 'email' ? 'name@example.com' : '07XX XXX XXX or +254 7XX XXX XXX';
         textarea.readOnly = locked;
         var printValue = document.createElement('div');
         printValue.className = 'print-value';
@@ -1857,6 +1858,20 @@
         }
         td.appendChild(textarea);
         td.appendChild(printValue);
+        // Says what is wrong with a phone number once the person has finished typing it, before they
+        // press submit, and goes away as soon as they start fixing it.
+        if(field === 'phone' && !locked){
+          var hint = document.createElement('div');
+          hint.className = 'field-hint';
+          hint.setAttribute('role', 'status');
+          hint.style.display = 'none';
+          textarea.addEventListener('blur', function(){
+            var msg = textarea.value.trim() ? phoneProblem(textarea.value) : '';
+            hint.textContent = msg; hint.style.display = msg ? '' : 'none';
+          });
+          textarea.addEventListener('input', function(){ hint.style.display = 'none'; });
+          td.appendChild(hint);
+        }
         tr.appendChild(td);
       });
 
@@ -2208,6 +2223,23 @@
     return null;
   }
 
+  // Mirrors server/src/lib/phoneCheck.js (which is the copy that is enforced): a mobile number that
+  // does not look typed just to get past the form. Returns a sentence for the visitor, or '' when fine.
+  function phoneProblem(raw){
+    var e164 = normalizeKenyanPhone(raw);
+    if(!e164) return 'Enter a Kenyan mobile number, like 07XX XXX XXX.';
+    var n = e164.slice(4);
+    if(!/^[71]/.test(n)) return 'That is not a mobile number. Kenyan mobile numbers start with 07 or 01 (07XX XXX XXX).';
+    function run(step){
+      var best = 1, cur = 1;
+      for(var i = 1; i < n.length; i++){ cur = (n.charCodeAt(i) - n.charCodeAt(i - 1) === step) ? cur + 1 : 1; if(cur > best) best = cur; }
+      return best;
+    }
+    var distinct = {}; n.split('').forEach(function(d){ distinct[d] = 1; });
+    if(Object.keys(distinct).length <= 2 || run(0) >= 6 || run(1) >= 6 || run(-1) >= 6) return 'That number looks made up. Please enter your own mobile number so the organiser can reach you.';
+    return '';
+  }
+
   // A signed row is meant to stand in for a physical signature on a paper
   // sheet, so every field is mandatory: name, organization, a valid email,
   // a verifiable Kenyan phone number, the consent answer, and an actual
@@ -2222,7 +2254,8 @@
       problems.push('a phone number');
     } else {
       normalizedPhone = normalizeKenyanPhone(row.phone);
-      if(!normalizedPhone) problems.push('a valid Kenyan phone number (e.g. 0712345678 or +254712345678)');
+      var phoneIssue = phoneProblem(row.phone);
+      if(phoneIssue){ problems.push('a real Kenyan mobile number (' + phoneIssue.replace(/\.$/, '') + ')'); normalizedPhone = null; }
     }
 
     if(!row.email || !row.email.trim()) problems.push('your email address');

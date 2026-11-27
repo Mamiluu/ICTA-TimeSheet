@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import { prisma } from '../lib/prisma.js';
 import { normalizePhone, normalizeEmail, isValidEmailShape } from '../lib/normalize.js';
 import { findLookalike, markLookalikes } from '../lib/lookalike.js';
+import { phoneProblem } from '../lib/phoneCheck.js';
 import { attendanceLimiter, checkInLimiter, liveCodeLimiter } from '../middleware/rateLimit.js';
 import { ah } from '../lib/asyncHandler.js';
 import { SIGNATURE_REQUEST_TTL_MS, EVENT_LINK_VISIBILITY_MS } from '../lib/constants.js';
@@ -661,7 +662,8 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
   const clientId = String(req.body.clientId || '');
   const phone = String(req.body.phone || '');
   const phoneNormalized = normalizePhone(phone);
-  if (!phoneNormalized) return res.json({ ok: false, error: 'INVALID_PHONE', message: 'Enter a valid Kenyan phone number.' });
+  const phoneIssue = phoneProblem(phone);
+  if (phoneIssue) return res.json({ ok: false, error: 'INVALID_PHONE', message: phoneIssue.message });
   const missing = missingAttendeeField(req.body);
   if (missing) return res.json({ ok: false, error: 'MISSING_FIELD', message: `Please provide your ${missing}.` });
   if (isBlankSignature(req.body.signature)) {
@@ -917,7 +919,8 @@ publicRouter.patch('/events/:slug/attendance/:clientId', attendanceLimiter, ah(a
 
   const phone = String(req.body.phone || '');
   const phoneNormalized = normalizePhone(phone);
-  if (!phoneNormalized) return res.json({ ok: false, error: 'INVALID_PHONE', message: 'Enter a valid Kenyan phone number.' });
+  const phoneIssue = phoneProblem(phone);
+  if (phoneIssue) return res.json({ ok: false, error: 'INVALID_PHONE', message: phoneIssue.message });
   const missing = missingAttendeeField(req.body);
   if (missing) return res.json({ ok: false, error: 'MISSING_FIELD', message: `Please provide your ${missing}.` });
   if (isBlankSignature(req.body.signature)) {
