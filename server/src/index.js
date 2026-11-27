@@ -72,6 +72,14 @@ app.use(attachUser);
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
+// Which build is running, so an organiser can tell whether the latest deploy has landed: the short commit
+// Render built from, and when this server started. Public and harmless: no names, no settings.
+const STARTED_AT = new Date().toISOString();
+app.get('/api/version', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, commit: (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || null, startedAt: STARTED_AT });
+});
+
 app.use('/api/auth', authRouter);
 app.use('/api/superadmin', superadminRouter);
 app.use('/api/owner', ownerRouter);

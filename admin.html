@@ -184,6 +184,8 @@
   .sc-add{ display:flex; gap:8px; margin:0 0 10px; }
   .sc-add input{ flex:1; min-width:0; font:inherit; padding:9px 11px; border:1px solid #000; border-radius:8px; }
   .sc-empty{ font-size:13px; color:#666; padding:6px 2px; }
+  /* Which version of the system is running, small and quiet under the log out button. */
+  .side-version{ margin:10px 2px 0; font-size:11px; line-height:1.4; color:#8a90a0; text-align:center; letter-spacing:.2px; }
   /* Import attendees */
   .rm-card.im-card{ max-width:600px; max-height:92vh; overflow:auto; }
   .im-drop{ display:block; border:1.5px dashed #000; border-radius:10px; padding:22px 16px; text-align:center; cursor:pointer; font-size:13px; line-height:1.5; }
@@ -397,6 +399,7 @@
       <a class="nav-item" href="#profile" data-nav="profile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>Profile</span></a>
     </nav>
     <button type="button" id="logoutBtn" class="side-logout">Log out</button>
+    <p class="side-version" id="sideVersion" hidden></p>
   </aside>
   <main class="app-main" id="adminContent">
     <h1 class="view-title" id="viewTitle">Dashboard</h1>
@@ -768,6 +771,18 @@
   }
 
   applyTopbarBranding('Event Admin');
+
+  // "Version a1b2c3d · updated 27 Nov, 13:46": tells an organiser which build they are on, so a new feature
+  // that is missing can be told apart from a deploy that has not landed yet.
+  fetch('/api/version', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(v){
+    var el = document.getElementById('sideVersion');
+    if(!el || !v || !v.ok) return;
+    var when = '';
+    try { when = new Date(v.startedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch(e){}
+    el.textContent = 'Version ' + (v.commit || 'dev') + (when ? ' · updated ' + when : '');
+    el.title = 'The version of the system you are using. If a new feature is missing, check this changed after a deploy, then refresh with Ctrl+F5.';
+    el.hidden = false;
+  }).catch(function(){});
 
   var whoEmail = document.getElementById('whoEmail');
   var whoCounty = document.getElementById('whoCounty');

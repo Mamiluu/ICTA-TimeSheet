@@ -24,9 +24,9 @@ import { hasModule } from '../lib/plans.js';
 import { eventLimitRefusal } from '../lib/orgPlan.js';
 import { orgBaseUrl } from '../lib/tenantHost.js';
 import QRCode from 'qrcode';
-import { collectSheet, buildSheetPdf, sheetHead } from '../lib/sheetPdf.js';
+import { collectSheet, buildSheetPdf, sheetHead, loadLogo } from '../lib/sheetPdf.js';
 import { sendSheetEmail } from '../lib/mailer.js';
-import { brandForOrgId, brandFromOrg, emailBrand } from '../lib/brand.js';
+import { brandForOrgId, emailBrand } from '../lib/brand.js';
 import { sheetShareLimiter, sheetPdfLimiter } from '../middleware/rateLimit.js';
 import { readSheetBuffer } from '../lib/readSheet.js';
 import { planImport, insertImport } from '../lib/attendanceImport.js';
@@ -253,14 +253,18 @@ registerDutyRoutes(adminRouter, findOwnEvent);
 // off, for a copy going outside the organisation. Both routes are the event owner's only, and both are
 // written to the audit trail, because personal data leaves the system through them.
 async function sheetPdfFor(req, event, includeContacts) {
-  const [sheet, org, base] = await Promise.all([collectSheet(event), brandForOrgId(event.organisationId), orgBaseUrl(event.organisationId)]);
-  const head = sheetHead(event, brandFromOrg(org), {
+  // brandForOrgId already returns the worked-out brand (name, address lines, phone, website, logo, sheet
+  // layout), so it is used as it is, not passed through brandFromOrg again.
+  const [sheet, brand, base] = await Promise.all([collectSheet(event), brandForOrgId(event.organisationId), orgBaseUrl(event.organisationId)]);
+  const logo = await loadLogo(event.organisationId, brand);
+  const head = sheetHead(event, brand, {
+    logo,
     includeContacts,
     generatedAt: formatInZone(new Date(), event.timezone, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }),
     preparedBy: req.user.email,
     verifyUrl: sheet.sealCode ? `${base}/verify?code=${sheet.sealCode}` : null
   });
-  return { pdf: await buildSheetPdf(head, sheet), people: sheet.people, head, brand: emailBrand(brandFromOrg(org)), fileName: `attendance-${event.slug}.pdf` };
+  return { pdf: await buildSheetPdf(head, sheet), people: sheet.people.length, head, brand: emailBrand(brand), fileName: `attendance-${event.slug}.pdf` };
 }
 
 async function shareableEvent(req, res) {
