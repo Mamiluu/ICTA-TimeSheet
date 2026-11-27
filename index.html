@@ -311,19 +311,22 @@
   .status-chip.flagged .dot{ color:#7a4e00; }
   .status-chip.retired .dot{ color:#7a1717; }
   /* Organiser only: this row looks like someone who signed in earlier. */
-  .dup-chip{
+  table.roster td.rowdel button.dup-chip:not(.submit-btn){
     display:block;
+    width:100%;
     margin:0 0 5px;
     padding:3px 6px;
     border:1px solid #000;
     border-radius:3px;
     background:#fff6e0;
     color:#000;
+    font-family:inherit;
     font-size:10px;
     font-weight:700;
     line-height:1.3;
     cursor:pointer;
     text-align:left;
+    overflow-wrap:anywhere;
   }
 
   .action-group{
