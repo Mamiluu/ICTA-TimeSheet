@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Asya Hafidh <msanifuasiya@gmail.com>. All Rights Reserved.
+﻿// Copyright (c) 2026 Asya Hafidh <msanifuasiya@gmail.com>. All Rights Reserved.
 // Proprietary and confidential. See LICENSE in the repository root.
 
 import { test } from 'node:test';
@@ -11,7 +11,7 @@ test('tidyName fixes all-caps and all-lower names and leaves mixed case alone', 
   assert.equal(tidyName('Martin  wainaina '), 'Martin Wainaina');
   assert.equal(tidyName('faith jeruto'), 'Faith Jeruto');
   assert.equal(tidyName('Jane McDonald'), 'Jane McDonald');
-  assert.equal(tidyName("o'neil mary-ann"), "O'Neil Mary-Ann");
+  assert.equal(tidyName("mary-ann wanjiru"), "Mary-Ann Wanjiru");
 });
 
 test('initialsFor uses every name, capped at three letters', () => {
@@ -49,3 +49,4 @@ test('readSheetBuffer reads CSV with quotes, commas and blank rows', () => {
 test('readSheetBuffer rejects something that is not an xlsx', () => {
   assert.throws(() => readSheetBuffer(Buffer.from('this is not a zip file at all, just text'), '.xlsx'));
 });
+

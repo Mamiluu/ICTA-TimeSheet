@@ -2,6 +2,7 @@
 // Proprietary and confidential. See LICENSE in the repository root.
 
 import { normalizePhone } from './normalize.js';
+import { properName, properOrganisation } from './personName.js';
 import { hasModule } from './plans.js';
 import { dayOpensAt, dayClosesAt } from './days.js';
 
@@ -88,7 +89,7 @@ function text(v, max) {
 
 // Returns { value } or { error } with a message fit to show.
 export function cleanPayee(body) {
-  const name = text(body.name, 120);
+  const name = properName(text(body.name, 120));
   if (name.length < 2) return { error: 'Enter the person\'s full name.' };
 
   const payeeType = PAYEE_TYPES.includes(body.payeeType) ? body.payeeType : null;
@@ -108,7 +109,7 @@ export function cleanPayee(body) {
     return { error: `The daily rate must be a whole number of shillings between 0 and ${MAX_RATE_PER_DAY.toLocaleString('en-KE')}.` };
   }
 
-  const organisation = text(body.organisation, 120) || (payeeType === 'STAFF' ? 'ICTA' : '');
+  const organisation = properOrganisation(text(body.organisation, 120)) || (payeeType === 'STAFF' ? 'ICTA' : '');
   if (!organisation) return { error: 'Enter the organisation the external invitee comes from.' };
 
   return { value: { name, payeeType, idNumber, phone, phoneNormalized, ratePerDay: rate, organisation, jobRole: text(body.jobRole, 60) || null } };

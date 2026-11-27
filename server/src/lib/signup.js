@@ -3,6 +3,7 @@
 
 import { cleanOrgName } from './organisations.js';
 import { isValidEmailShape } from './normalize.js';
+import { properName, properOrganisation } from './personName.js';
 
 export const REQUEST_VERIFY_HOURS = 48;
 
@@ -18,10 +19,11 @@ function text(v, max) {
 export function cleanSignup(body) {
   if (text(body.website, 100)) return { bot: true };
 
-  const organisationName = cleanOrgName(body.organisationName);
-  if (!organisationName) return { error: 'Enter the name of your organisation (3 to 100 characters).' };
+  const cleaned = cleanOrgName(body.organisationName);
+  if (!cleaned) return { error: 'Enter the name of your organisation (3 to 100 characters).' };
+  const organisationName = properOrganisation(cleaned);
 
-  const contactName = text(body.contactName, 80);
+  const contactName = properName(text(body.contactName, 80));
   if (contactName.length < 2) return { error: 'Enter your name.' };
 
   const contactEmail = text(body.contactEmail, 120).toLowerCase();

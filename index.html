@@ -1841,6 +1841,8 @@
         textarea.rows = 1;
         textarea.spellcheck = false;
         textarea.inputMode = field === 'email' ? 'email' : (field === 'phone' ? 'tel' : 'text');
+        // Phone keyboards start each word of a name with a capital by themselves.
+        if(field === 'name') textarea.setAttribute('autocapitalize', 'words');
         var displayValue = field === 'phone' ? displayPhone(row[field]) : row[field];
         textarea.value = displayValue;
         textarea.placeholder = field === 'name' ? 'Full name' : field === 'org' ? 'Organization' : field === 'email' ? 'name@example.com' : '07XX XXX XXX or +254 7XX XXX XXX';
@@ -1861,6 +1863,14 @@
         }
         td.appendChild(textarea);
         td.appendChild(printValue);
+        // The name is tidied when the person leaves the box (not on every keystroke, which would move the
+        // cursor while they type): "thomas bwaley" becomes "Thomas Bwaley" in front of them.
+        if(field === 'name' && !locked){
+          textarea.addEventListener('blur', function(){
+            var tidy = properName(textarea.value);
+            if(tidy !== textarea.value){ textarea.value = tidy; row.name = tidy; printValue.textContent = tidy; save(); }
+          });
+        }
         // Says what is wrong with a phone number once the person has finished typing it, before they
         // press submit, and goes away as soon as they start fixing it.
         if(field === 'phone' && !locked){
@@ -2226,6 +2236,16 @@
     return null;
   }
 
+  // Mirrors server/src/lib/personName.js (the copy that is enforced on save): every name starts with a
+  // capital, so "thomas bwaley" and "THOMAS BWALEY" both read "Thomas Bwaley". A word with capitals of its
+  // own inside (McDonald) is left alone, and nothing is capitalised after an apostrophe (Thiong'o, Ng'ang'a).
+  function properName(raw){
+    return String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().split(' ').map(function(word){
+      var base = (word === word.toUpperCase() || word === word.toLowerCase()) ? word.toLowerCase() : word;
+      return base.replace(/(^|[-.])(\p{L})/gu, function(m, before, letter){ return before + letter.toUpperCase(); });
+    }).join(' ');
+  }
+
   // Mirrors server/src/lib/phoneCheck.js (which is the copy that is enforced): a mobile number that
   // does not look typed just to get past the form. Returns a sentence for the visitor, or '' when fine.
   function phoneProblem(raw){
@@ -2342,6 +2362,7 @@
     var normalizedPhone = confirmSimilar ? validateRow(row).normalizedPhone : passesSubmitChecks(row);
     if(normalizedPhone === false) return;
     if(normalizedPhone) row.phone = normalizedPhone;
+    row.name = properName(row.name);
     if(!row.clientId) row.clientId = generateClientId();
 
     row.submitting = true;
@@ -2505,6 +2526,7 @@
     var normalizedPhone = passesSubmitChecks(row);
     if(normalizedPhone === false) return;
     if(normalizedPhone) row.phone = normalizedPhone;
+    row.name = properName(row.name);
 
     row.submitting = true;
     save();

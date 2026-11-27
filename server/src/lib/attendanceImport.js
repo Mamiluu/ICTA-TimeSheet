@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from './prisma.js';
 import { normalizePhone, normalizeEmail, isValidEmailShape } from './normalize.js';
 import { phoneProblem } from './phoneCheck.js';
+import { properName, properOrganisation } from './personName.js';
 
 export const MAX_IMPORT_ROWS = 1000;
 
@@ -40,16 +41,8 @@ export function findColumns(headers) {
   return out;
 }
 
-// Fix names typed in ALL CAPS or all lower case; leave a mixed-case word (McDonald, O'Neil) alone.
-export function tidyName(raw) {
-  return str(raw)
-    .split(' ')
-    .map((w) => {
-      if (w !== w.toUpperCase() && w !== w.toLowerCase()) return w;
-      return w.toLowerCase().replace(/(^|['-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
-    })
-    .join(' ');
-}
+// Names are written the way the sign-in sheet writes them (see personName.js).
+export const tidyName = properName;
 
 // Every name's initial, capped at three so a long name still fits the signature box.
 export function initialsFor(name) {
@@ -130,7 +123,7 @@ export async function planImport(eventId, sheet) {
     }
     seenPhone.set(phoneNormalized, rowNum);
     if (emailNormalized) seenEmail.set(emailNormalized, rowNum);
-    toAdd.push({ rowNum, name, organisation: organisation.slice(0, 160) || null, email: email || null, emailNormalized, phone: rawPhone, phoneNormalized });
+    toAdd.push({ rowNum, name, organisation: properOrganisation(organisation).slice(0, 160) || null, email: email || null, emailNormalized, phone: rawPhone, phoneNormalized });
   }
   return { columns, toAdd, skipped, notes };
 }

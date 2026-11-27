@@ -8,6 +8,7 @@ import { prisma } from '../lib/prisma.js';
 import { normalizePhone, normalizeEmail, isValidEmailShape } from '../lib/normalize.js';
 import { findLookalike, markLookalikes } from '../lib/lookalike.js';
 import { phoneProblem } from '../lib/phoneCheck.js';
+import { properName, properOrganisation } from '../lib/personName.js';
 import { attendanceLimiter, checkInLimiter, liveCodeLimiter } from '../middleware/rateLimit.js';
 import { ah } from '../lib/asyncHandler.js';
 import { SIGNATURE_REQUEST_TTL_MS, EVENT_LINK_VISIBILITY_MS } from '../lib/constants.js';
@@ -711,8 +712,8 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
       data: {
         eventId: event.id,
         clientId: clientId || undefined,
-        name: String(req.body.name || ''),
-        organization: req.body.org ? String(req.body.org) : null,
+        name: properName(req.body.name),
+        organization: properOrganisation(req.body.org) || null,
         email: req.body.email ? String(req.body.email) : null,
         emailNormalized,
         phone,
@@ -941,8 +942,8 @@ publicRouter.patch('/events/:slug/attendance/:clientId', attendanceLimiter, ah(a
     const row = await prisma.attendance.update({
       where: { id: existing.id },
       data: {
-        name: String(req.body.name || ''),
-        organization: req.body.org ? String(req.body.org) : null,
+        name: properName(req.body.name),
+        organization: properOrganisation(req.body.org) || null,
         email: req.body.email ? String(req.body.email) : null,
         emailNormalized,
         phone,
@@ -1001,8 +1002,8 @@ publicRouter.patch('/events/:slug/attendance/:rowId/admin-edit', ah(async (req, 
     const updated = await prisma.attendance.update({
       where: { id: row.id },
       data: {
-        name: String(req.body.name || ''),
-        organization: req.body.org ? String(req.body.org) : null,
+        name: properName(req.body.name),
+        organization: properOrganisation(req.body.org) || null,
         email: req.body.email ? String(req.body.email) : null,
         emailNormalized,
         phone,
