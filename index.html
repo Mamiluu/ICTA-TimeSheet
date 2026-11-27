@@ -370,6 +370,9 @@
     font-size:11px; padding:3px 10px; border-radius:5px; border:1px solid var(--accent);
   }
   .flag-reason-box .flag-reason-actions button.flag-btn:disabled{ opacity:.6; }
+  /* The action column paints every button's text red (table.roster td.rowdel button), which beat the white
+     above and left "Flag" red on red. Same selector weight here so the label shows. */
+  table.roster td.rowdel .flag-reason-box .flag-reason-actions button.flag-btn:not(.submit-btn){ color:#fff; font-weight:700; }
 
   tr.history-row td{ background:#fafafa; font-size:11.5px; padding:8px 10px; }
   tr.history-row .history-entry{ padding:3px 0; border-top:1px dotted #ddd; }
