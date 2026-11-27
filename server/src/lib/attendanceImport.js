@@ -18,7 +18,8 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from './prisma.js';
 import { normalizePhone, normalizeEmail, isValidEmailShape } from './normalize.js';
 import { phoneProblem } from './phoneCheck.js';
-import { properName, properOrganisation } from './personName.js';
+import { properName } from './personName.js';
+import { loadOrganisationCanon } from './organisationCanon.js';
 
 export const MAX_IMPORT_ROWS = 1000;
 
@@ -80,6 +81,8 @@ export async function planImport(eventId, sheet) {
   const havePhone = new Map(existing.map((a) => [a.phoneNormalized, a.name]));
   const haveEmail = new Map(existing.filter((a) => a.emailNormalized).map((a) => [a.emailNormalized, a.name]));
 
+  // One spelling per organization across the whole file and the sheet (ICTA, not Icta / ICta).
+  const canonOrg = await loadOrganisationCanon(eventId);
   const toAdd = [];
   const skipped = [];
   const notes = [];
@@ -123,7 +126,7 @@ export async function planImport(eventId, sheet) {
     }
     seenPhone.set(phoneNormalized, rowNum);
     if (emailNormalized) seenEmail.set(emailNormalized, rowNum);
-    toAdd.push({ rowNum, name, organisation: properOrganisation(organisation).slice(0, 160) || null, email: emailNormalized, emailNormalized, phone: rawPhone, phoneNormalized });
+    toAdd.push({ rowNum, name, organisation: canonOrg(organisation).slice(0, 160) || null, email: emailNormalized, emailNormalized, phone: rawPhone, phoneNormalized });
   }
   return { columns, toAdd, skipped, notes };
 }

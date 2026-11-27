@@ -8,7 +8,8 @@ import { prisma } from '../lib/prisma.js';
 import { normalizePhone, normalizeEmail, isValidEmailShape } from '../lib/normalize.js';
 import { findLookalike, markLookalikes } from '../lib/lookalike.js';
 import { phoneProblem } from '../lib/phoneCheck.js';
-import { properName, properOrganisation } from '../lib/personName.js';
+import { properName } from '../lib/personName.js';
+import { loadOrganisationCanon } from '../lib/organisationCanon.js';
 import { attendanceLimiter, checkInLimiter, liveCodeLimiter } from '../middleware/rateLimit.js';
 import { ah } from '../lib/asyncHandler.js';
 import { SIGNATURE_REQUEST_TTL_MS, EVENT_LINK_VISIBILITY_MS } from '../lib/constants.js';
@@ -713,7 +714,7 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
         eventId: event.id,
         clientId: clientId || undefined,
         name: properName(req.body.name),
-        organization: properOrganisation(req.body.org) || null,
+        organization: (await loadOrganisationCanon(event.id))(req.body.org) || null,
         email: emailNormalized, // always stored lowercase
         emailNormalized,
         phone,
@@ -943,7 +944,7 @@ publicRouter.patch('/events/:slug/attendance/:clientId', attendanceLimiter, ah(a
       where: { id: existing.id },
       data: {
         name: properName(req.body.name),
-        organization: properOrganisation(req.body.org) || null,
+        organization: (await loadOrganisationCanon(event.id))(req.body.org) || null,
         email: emailNormalized, // always stored lowercase
         emailNormalized,
         phone,
@@ -1003,7 +1004,7 @@ publicRouter.patch('/events/:slug/attendance/:rowId/admin-edit', ah(async (req, 
       where: { id: row.id },
       data: {
         name: properName(req.body.name),
-        organization: properOrganisation(req.body.org) || null,
+        organization: (await loadOrganisationCanon(event.id))(req.body.org) || null,
         email: emailNormalized, // always stored lowercase
         emailNormalized,
         phone,

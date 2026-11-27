@@ -21,7 +21,8 @@
 import 'dotenv/config';
 import { prisma } from '../src/lib/prisma.js';
 import { normalizeEmail, isValidEmailShape } from '../src/lib/normalize.js';
-import { properName, properOrganisation } from '../src/lib/personName.js';
+import { properName } from '../src/lib/personName.js';
+import { loadOrganisationCanon } from '../src/lib/organisationCanon.js';
 import { writeAudit } from '../src/lib/audit.js';
 import { readSheet } from '../src/lib/readSheet.js';
 import { planImport, insertImport } from '../src/lib/attendanceImport.js';
@@ -124,9 +125,10 @@ async function tidyExisting(eventQuery, flags) {
     return;
   }
   const rows = await prisma.attendance.findMany({ where: { eventId: event.id }, select: { id: true, name: true, organization: true, email: true } });
+  const canonOrg = await loadOrganisationCanon(event.id); // one spelling per organization (ICTA, not Icta / ICta)
   const changes = [];
   for (const r of rows) {
-    const next = { name: properName(r.name), organization: r.organization ? properOrganisation(r.organization) : r.organization, email: r.email ? r.email.trim().toLowerCase() : r.email };
+    const next = { name: properName(r.name), organization: r.organization ? canonOrg(r.organization) : r.organization, email: r.email ? r.email.trim().toLowerCase() : r.email };
     const diff = {};
     for (const k of ['name', 'organization', 'email']) if (next[k] !== r[k]) diff[k] = [r[k], next[k]];
     if (Object.keys(diff).length) changes.push({ id: r.id, next, diff });
