@@ -1842,7 +1842,8 @@
         textarea.spellcheck = false;
         textarea.inputMode = field === 'email' ? 'email' : (field === 'phone' ? 'tel' : 'text');
         // Phone keyboards start each word of a name with a capital by themselves.
-        if(field === 'name') textarea.setAttribute('autocapitalize', 'words');
+        if(field === 'name' || field === 'org') textarea.setAttribute('autocapitalize', 'words');
+        if(field === 'email') textarea.setAttribute('autocapitalize', 'none');
         var displayValue = field === 'phone' ? displayPhone(row[field]) : row[field];
         textarea.value = displayValue;
         textarea.placeholder = field === 'name' ? 'Full name' : field === 'org' ? 'Organization' : field === 'email' ? 'name@example.com' : '07XX XXX XXX or +254 7XX XXX XXX';
@@ -1865,10 +1866,13 @@
         td.appendChild(printValue);
         // The name is tidied when the person leaves the box (not on every keystroke, which would move the
         // cursor while they type): "thomas bwaley" becomes "Thomas Bwaley" in front of them.
-        if(field === 'name' && !locked){
+        // Organization and email get the same tidy-up: capitals on an organization (ICTA stays ICTA),
+        // and every email address in lower case.
+        var tidyField = field === 'name' ? properName : field === 'org' ? properOrganisation : field === 'email' ? tidyEmail : null;
+        if(tidyField && !locked){
           textarea.addEventListener('blur', function(){
-            var tidy = properName(textarea.value);
-            if(tidy !== textarea.value){ textarea.value = tidy; row.name = tidy; printValue.textContent = tidy; save(); }
+            var tidy = tidyField(textarea.value);
+            if(tidy !== textarea.value){ textarea.value = tidy; row[field] = tidy; printValue.textContent = tidy; save(); }
           });
         }
         // Says what is wrong with a phone number once the person has finished typing it, before they
@@ -2246,6 +2250,27 @@
     }).join(' ');
   }
 
+  // Mirrors properOrganisation in server/src/lib/personName.js. Every word starts with a capital, but an
+  // acronym stays an acronym (ICTA, KMA), small joining words stay small (Competition Authority of Kenya),
+  // and a brand with capitals of its own (UoN, eCitizen) is left alone.
+  var SMALL_WORDS = { 'of': 1, 'and': 1, 'the': 1, 'for': 1, 'in': 1, 'on': 1, 'at': 1, 'to': 1, '&': 1 };
+  function capFirst(w){ return w.replace(/(^|[-.(\/])(\p{L})/gu, function(m, before, letter){ return before + letter.toUpperCase(); }); }
+  function properOrganisation(raw){
+    var words = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    var wholeCaps = words.length > 1 && words.every(function(w){ return w === w.toUpperCase(); });
+    return words.map(function(w, i){
+      var lower = w === w.toLowerCase();
+      var caps = w === w.toUpperCase() && /\p{L}/u.test(w);
+      if(i > 0 && SMALL_WORDS[w.toLowerCase()]) return w.toLowerCase();
+      if(caps) return (wholeCaps && w.length > 3) ? capFirst(w.toLowerCase()) : w;
+      if(lower) return capFirst(w);
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    }).join(' ');
+  }
+
+  // Every email address is written in lower case, on screen and when saved.
+  function tidyEmail(raw){ return String(raw == null ? '' : raw).trim().toLowerCase(); }
+
   // Mirrors server/src/lib/phoneCheck.js (which is the copy that is enforced): a mobile number that
   // does not look typed just to get past the form. Returns a sentence for the visitor, or '' when fine.
   function phoneProblem(raw){
@@ -2363,6 +2388,8 @@
     if(normalizedPhone === false) return;
     if(normalizedPhone) row.phone = normalizedPhone;
     row.name = properName(row.name);
+    row.org = properOrganisation(row.org);
+    row.email = tidyEmail(row.email);
     if(!row.clientId) row.clientId = generateClientId();
 
     row.submitting = true;
@@ -2527,6 +2554,8 @@
     if(normalizedPhone === false) return;
     if(normalizedPhone) row.phone = normalizedPhone;
     row.name = properName(row.name);
+    row.org = properOrganisation(row.org);
+    row.email = tidyEmail(row.email);
 
     row.submitting = true;
     save();

@@ -15,11 +15,13 @@
 //   --day=<n>        which day these people signed, by position, for multi-day events
 //   --no-consent     leave photo/video consent as "not recorded" (default is yes)
 //   --set-consent    no file needed: set Yes on already-imported people with no consent answer
+//   --tidy-existing  no file needed: give entries already on the sheet proper capitals / lower-case emails
 //   --apply          write to the database. Without it this is a dry run
 
 import 'dotenv/config';
 import { prisma } from '../src/lib/prisma.js';
 import { normalizeEmail, isValidEmailShape } from '../src/lib/normalize.js';
+import { properName, properOrganisation } from '../src/lib/personName.js';
 import { writeAudit } from '../src/lib/audit.js';
 import { readSheet } from '../src/lib/readSheet.js';
 import { planImport, insertImport } from '../src/lib/attendanceImport.js';
@@ -99,11 +101,52 @@ async function setEmails(eventId, spec, apply) {
   }
 }
 
+// Brings the entries already on an event's sheet into the house style: names and organizations with their
+// capitals (see src/lib/personName.js), emails in lower case. New entries get this automatically; this is
+// the one-off for what was typed before. A sealed sheet is refused, because its printed seal vouches for
+// the names exactly as they were.
+async function tidyExisting(eventQuery, flags) {
+  if (!eventQuery) {
+    console.error('Usage: node scripts/import-attendance.js --tidy-existing --event="<name or slug>" [--admin=<email>] [--apply]');
+    process.exitCode = 1;
+    return;
+  }
+  const hits = await findEvent(eventQuery, typeof flags.admin === 'string' ? flags.admin : null);
+  if (hits.length !== 1) {
+    console.error(hits.length ? `"${eventQuery}" matches ${hits.length} events -- be more specific.` : `No event matches "${eventQuery}".`);
+    process.exitCode = 1;
+    return;
+  }
+  const event = hits[0];
+  if (await prisma.sheetSeal.count({ where: { eventId: event.id } })) {
+    console.error(`"${event.name}" has been sealed, so its names cannot be changed.`);
+    process.exitCode = 1;
+    return;
+  }
+  const rows = await prisma.attendance.findMany({ where: { eventId: event.id }, select: { id: true, name: true, organization: true, email: true } });
+  const changes = [];
+  for (const r of rows) {
+    const next = { name: properName(r.name), organization: r.organization ? properOrganisation(r.organization) : r.organization, email: r.email ? r.email.trim().toLowerCase() : r.email };
+    const diff = {};
+    for (const k of ['name', 'organization', 'email']) if (next[k] !== r[k]) diff[k] = [r[k], next[k]];
+    if (Object.keys(diff).length) changes.push({ id: r.id, next, diff });
+  }
+  console.log(`${flags.apply === true ? '' : '[DRY RUN] '}${event.name}: ${changes.length} of ${rows.length} entries would change.`);
+  for (const c of changes) console.log('  ' + Object.entries(c.diff).map(([k, [a, b]]) => `${k}: "${a}" -> "${b}"`).join('  |  '));
+  if (flags.apply !== true) {
+    console.log('Nothing written. Add --apply to make these changes.');
+    return;
+  }
+  for (const c of changes) await prisma.attendance.update({ where: { id: c.id }, data: c.next, select: { id: true } });
+  console.log(`Updated ${changes.length}.`);
+}
+
 async function main() {
   const { positional, flags } = parseArgs(process.argv.slice(2));
   const [filePath] = positional;
   const eventQuery = typeof flags.event === 'string' ? flags.event.trim() : '';
   if (flags['set-consent'] === true) return setConsent(eventQuery, flags);
+  if (flags['tidy-existing'] === true) return tidyExisting(eventQuery, flags);
   if (!filePath || !eventQuery) {
     console.error('Usage: node scripts/import-attendance.js <file.xlsx|file.csv> --event="<name or slug>" [--admin=<email>] [--day=<n>] [--apply]');
     process.exitCode = 1;

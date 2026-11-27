@@ -123,7 +123,7 @@ export async function planImport(eventId, sheet) {
     }
     seenPhone.set(phoneNormalized, rowNum);
     if (emailNormalized) seenEmail.set(emailNormalized, rowNum);
-    toAdd.push({ rowNum, name, organisation: properOrganisation(organisation).slice(0, 160) || null, email: email || null, emailNormalized, phone: rawPhone, phoneNormalized });
+    toAdd.push({ rowNum, name, organisation: properOrganisation(organisation).slice(0, 160) || null, email: emailNormalized, emailNormalized, phone: rawPhone, phoneNormalized });
   }
   return { columns, toAdd, skipped, notes };
 }

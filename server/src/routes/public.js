@@ -714,7 +714,7 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
         clientId: clientId || undefined,
         name: properName(req.body.name),
         organization: properOrganisation(req.body.org) || null,
-        email: req.body.email ? String(req.body.email) : null,
+        email: emailNormalized, // always stored lowercase
         emailNormalized,
         phone,
         phoneNormalized,
@@ -944,7 +944,7 @@ publicRouter.patch('/events/:slug/attendance/:clientId', attendanceLimiter, ah(a
       data: {
         name: properName(req.body.name),
         organization: properOrganisation(req.body.org) || null,
-        email: req.body.email ? String(req.body.email) : null,
+        email: emailNormalized, // always stored lowercase
         emailNormalized,
         phone,
         phoneNormalized,
@@ -1004,7 +1004,7 @@ publicRouter.patch('/events/:slug/attendance/:rowId/admin-edit', ah(async (req, 
       data: {
         name: properName(req.body.name),
         organization: properOrganisation(req.body.org) || null,
-        email: req.body.email ? String(req.body.email) : null,
+        email: emailNormalized, // always stored lowercase
         emailNormalized,
         phone,
         phoneNormalized
