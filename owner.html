@@ -163,6 +163,22 @@
   .mods label{ display:flex; gap:8px; align-items:center; font-weight:400; margin:0; }
   .mods input{ width:auto; margin:0; }
   .lims{ display:grid; grid-template-columns:1fr 1fr; gap:0 14px; }
+  dialog.dlg.wide{ width:min(860px, 96vw); max-height:92vh; overflow:auto; }
+  .fold-pick{ display:grid; grid-template-columns:1fr 1fr; gap:0 14px; }
+  .fold-tiles{ display:flex; gap:10px; flex-wrap:wrap; margin:2px 0 14px; }
+  .fold-tiles div{ flex:1 1 120px; padding:10px 12px; border:1px solid var(--c-line); border-radius:var(--r-md); background:var(--c-soft); font-size:12.5px; color:var(--c-muted); }
+  .fold-tiles b{ display:block; font-size:22px; color:var(--c-text); line-height:1.1; }
+  table.fold-tbl{ width:100%; border-collapse:collapse; font-size:13.5px; margin:0 0 12px; }
+  table.fold-tbl th{ text-align:left; font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--c-muted); padding:6px 8px; border-bottom:1px solid var(--c-line); }
+  table.fold-tbl td{ padding:9px 8px; border-bottom:1px solid var(--c-line); vertical-align:middle; }
+  table.fold-tbl td select, table.fold-tbl td input{ margin:0 !important; padding:7px 9px !important; font-size:13px !important; }
+  .fold-em{ font-weight:600; word-break:break-all; }
+  .fold-was{ color:var(--c-muted); font-size:12.5px; }
+  .fold-arrow{ color:var(--c-muted); }
+  .fold-notes{ margin:0 0 6px; padding:0; list-style:none; font-size:13px; }
+  .fold-notes li{ padding:7px 10px; border-radius:var(--r-md); background:var(--c-soft); margin-bottom:6px; }
+  .fold-notes li.bad{ background:var(--c-accent-wash); color:var(--c-accent-dark); }
+  @media (max-width:640px){ .fold-pick{ grid-template-columns:1fr; } table.fold-tbl thead{ display:none; } table.fold-tbl tr{ display:block; padding:8px 0; border-bottom:1px solid var(--c-line); } table.fold-tbl td{ display:block; border:0; padding:3px 0; } }
   .dlg-actions{ display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
   .dlg-actions button{ margin:0; }
   [hidden]{ display:none !important; }
@@ -296,6 +312,18 @@
   <p class="help" style="margin:0;">Applies to what they do from now on. Nothing they have already created is removed.</p>
   <p class="say err" id="planErr" style="display:none;"></p>
   <div class="dlg-actions"><button type="button" id="planCancel">Cancel</button><button type="button" class="primary" id="planSave">Save plan</button></div>
+</dialog>
+
+<dialog class="dlg wide" id="foldDlg" aria-labelledby="foldTitle">
+  <h3 id="foldTitle">Fold into another organisation</h3>
+  <p class="who2" id="foldWho"></p>
+  <div class="fold-pick">
+    <div><label for="foldTarget">Move it into</label><select id="foldTarget"></select></div>
+    <div><label for="foldUnit">As this unit</label><select id="foldUnit"></select></div>
+  </div>
+  <div id="foldBody"></div>
+  <p class="say err" id="foldErr" style="display:none;"></p>
+  <div class="dlg-actions"><button type="button" id="foldCancel">Cancel</button><button type="button" class="primary" id="foldGo" disabled>Move now</button></div>
 </dialog>
 
 <script src="assets/api.js"></script>
@@ -446,6 +474,115 @@
       load();
     }).catch(function(){ window.alert(NET); });
   }
+  // ---- Fold an organisation into a unit of another ----
+  var ROLE_WAS = { PLATFORM_ADMIN: 'Organisation admin', SUPER_ADMIN: 'Department super admin', COUNTY_ADMIN: 'County admin' };
+  var FOLD_ROLE = { SUPER_ADMIN: 'Unit super admin', COUNTY_ADMIN: 'County admin', RETIRE: 'Retire (disable)' };
+  var fold = null, foldTimer = null;
+  function foldErr(t){ var n = $('foldErr'); n.textContent = t || ''; n.style.display = t ? '' : 'none'; }
+  function foldChoices(){
+    var assignments = {}, counties = {};
+    Array.prototype.forEach.call($('foldBody').querySelectorAll('tr[data-id]'), function(tr){
+      var id = tr.getAttribute('data-id');
+      assignments[id] = tr.querySelector('select').value;
+      var c = tr.querySelector('input'); if(c && c.value.trim()) counties[id] = c.value.trim();
+    });
+    return { targetOrgId: $('foldTarget').value, unitId: $('foldUnit').value, assignments: assignments, counties: counties };
+  }
+  function openFold(o){
+    fold = { org: o, ov: null };
+    foldErr(''); $('foldGo').disabled = true; $('foldBody').textContent = 'Loading…';
+    $('foldTitle').textContent = 'Fold ' + o.name + ' into another organisation';
+    $('foldWho').textContent = 'Its accounts, events and records move into a unit of the organisation you choose. Nothing is deleted, and you can undo it for 7 days.';
+    $('foldDlg').showModal();
+    API.get('/api/owner/organisations/' + encodeURIComponent(o.id) + '/fold').then(function(r){
+      if(!r.data.ok){ $('foldBody').textContent = 'Could not load it.'; return; }
+      fold.ov = r.data;
+      var t = $('foldTarget'); t.textContent = '';
+      r.data.targets.forEach(function(x){ var op = el('option', null, x.name + (x.status === 'ACTIVE' ? '' : ' (suspended)')); op.value = x.id; t.appendChild(op); });
+      var pref = r.data.targets.filter(function(x){ return x.slug === 'icta'; })[0];
+      if(pref) t.value = pref.id;
+      loadUnits();
+    }).catch(function(){ $('foldBody').textContent = NET; });
+  }
+  function treeOptions(units){
+    var out = [], kids = {};
+    units.forEach(function(u){ var p = u.parentId || ''; (kids[p] = kids[p] || []).push(u); });
+    (function walk(p, d){ (kids[p] || []).forEach(function(u){ out.push({ u: u, d: d }); walk(u.id, d + 1); }); })('', 0);
+    return out;
+  }
+  function loadUnits(){
+    $('foldBody').textContent = '';
+    API.get('/api/owner/organisations/' + encodeURIComponent(fold.org.id) + '/fold?target=' + encodeURIComponent($('foldTarget').value)).then(function(r){
+      var u = $('foldUnit'); u.textContent = '';
+      var ph = el('option', null, 'Choose a unit…'); ph.value = ''; u.appendChild(ph);
+      treeOptions(r.data.units).forEach(function(x){ var op = el('option', null, new Array(x.d + 1).join('— ') + x.u.name + ' (' + x.u.kind.toLowerCase() + ')'); op.value = x.u.id; u.appendChild(op); });
+      var guess = r.data.units.filter(function(x){ return fold.org.name.toLowerCase().indexOf(x.name.toLowerCase()) !== -1 && x.kind !== 'DIRECTORATE'; })[0];
+      if(guess) u.value = guess.id;
+      renderFold();
+    });
+  }
+  function renderFold(){
+    var box = $('foldBody'); box.textContent = '';
+    var ov = fold.ov; if(!ov) return;
+    var tiles = el('div', 'fold-tiles');
+    [['Accounts', ov.accounts.length], ['Events', ov.events], ['Records', ov.records.toLocaleString('en-KE')]].forEach(function(p){ var d = el('div'); d.appendChild(el('b', null, String(p[1]))); d.appendChild(document.createTextNode(p[0])); tiles.appendChild(d); });
+    box.appendChild(tiles);
+    var tbl = el('table', 'fold-tbl'); var hr = el('tr'); ['Account', 'Becomes', 'County'].forEach(function(h){ hr.appendChild(el('th', null, h)); });
+    var th = el('thead'); th.appendChild(hr); tbl.appendChild(th);
+    var body = el('tbody');
+    ov.accounts.forEach(function(a){
+      var tr = el('tr'); tr.setAttribute('data-id', a.id);
+      var c1 = el('td'); c1.appendChild(el('div', 'fold-em', a.email)); c1.appendChild(el('div', 'fold-was', (ROLE_WAS[a.role] || a.role) + (a.status === 'DISABLED' ? ' · disabled' : a.status === 'PENDING' ? ' · not activated' : '') + ' · ' + plural(a.events, 'event')));
+      var c2 = el('td'); var sel = el('select');
+      Object.keys(FOLD_ROLE).forEach(function(k){ var op = el('option', null, FOLD_ROLE[k]); op.value = k; sel.appendChild(op); });
+      sel.value = ov.defaults[a.id] || 'RETIRE'; if(a.status === 'DISABLED') sel.disabled = true;
+      sel.addEventListener('change', function(){ syncCounty(tr); queuePreview(); });
+      c2.appendChild(sel);
+      var c3 = el('td'); var inp = el('input'); inp.type = 'text'; inp.maxLength = 40; inp.placeholder = a.county || 'County'; if(a.county){ inp.value = a.county; inp.disabled = true; }
+      inp.addEventListener('input', queuePreview); c3.appendChild(inp);
+      tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); body.appendChild(tr); syncCounty(tr);
+    });
+    tbl.appendChild(body); box.appendChild(tbl);
+    box.appendChild(el('ul', 'fold-notes')).id = 'foldNotes';
+    queuePreview();
+  }
+  function syncCounty(tr){ var inp = tr.querySelector('input'); inp.style.visibility = tr.querySelector('select').value === 'COUNTY_ADMIN' ? 'visible' : 'hidden'; }
+  function queuePreview(){ clearTimeout(foldTimer); foldTimer = setTimeout(runPreview, 250); }
+  function runPreview(){
+    var ch = foldChoices(); var notes = $('foldNotes'); if(!notes) return;
+    $('foldGo').disabled = true; foldErr('');
+    if(!ch.unitId){ notes.textContent = ''; notes.appendChild(el('li', null, 'Choose the unit it becomes, for example KDEAP.')); return; }
+    API.post('/api/owner/organisations/' + encodeURIComponent(fold.org.id) + '/fold', Object.assign({ preview: true }, ch)).then(function(r){
+      notes.textContent = '';
+      (r.data.problems || []).forEach(function(p){ notes.appendChild(el('li', 'bad', p.message)); });
+      var p = r.data.plan;
+      if(p && !(r.data.problems || []).length){
+        p.users.forEach(function(u){ notes.appendChild(el('li', null, u.email + ': ' + (ROLE_WAS[u.from.role] || u.from.role) + ' → ' + (u.action === 'RETIRE' ? 'disabled (kept in the history)' : FOLD_ROLE[u.action] + (u.to.county ? ' · ' + u.to.county : '')))); });
+        notes.appendChild(el('li', null, plural(p.events.length, 'event') + ' move into ' + p.unit.name + ' with its letterhead' + (p.handedOver ? '; ' + plural(p.handedOver, 'event') + ' change owner' : '') + (p.countyChanged ? '; ' + plural(p.countyChanged, 'event') + ' take their new owner\'s county' : '') + '. Everyone moved is signed out once, and ' + p.source.name + ' is suspended, not deleted.'));
+        $('foldGo').disabled = false;
+      }
+    }).catch(function(){ foldErr(NET); });
+  }
+  $('foldTarget').addEventListener('change', loadUnits);
+  $('foldUnit').addEventListener('change', queuePreview);
+  $('foldCancel').addEventListener('click', function(){ $('foldDlg').close(); });
+  $('foldGo').addEventListener('click', function(){
+    var p = fold.org.name;
+    if(!window.confirm('Move ' + p + ' now?\n\nIts accounts, events and records move into ' + $('foldUnit').selectedOptions[0].textContent.replace(/^[— ]+/, '') + '. You can undo it for 7 days.')) return;
+    var btn = $('foldGo'); btn.disabled = true; foldErr('');
+    API.post('/api/owner/organisations/' + encodeURIComponent(fold.org.id) + '/fold', foldChoices()).then(function(r){
+      if(!r.data.ok){ btn.disabled = false; foldErr(r.data.message || 'Could not move it.'); return; }
+      $('foldDlg').close(); window.alert('Done. ' + r.data.summary.accounts + ' account(s) and ' + r.data.summary.events + ' event(s) are now part of ' + r.data.summary.unit + '.'); load();
+    }).catch(function(){ btn.disabled = false; foldErr(NET); });
+  });
+  function undoFold(o){
+    if(!window.confirm('Undo the move of ' + o.name + ' into ' + o.fold.target + '?\n\nIts accounts and events go back to ' + o.name + ', exactly as they were.')) return;
+    API.post('/api/owner/organisations/' + encodeURIComponent(o.id) + '/fold/undo', { foldId: o.fold.id }).then(function(r){
+      if(!r.data.ok){ window.alert(r.data.message || 'Could not undo it.'); return; }
+      load();
+    }).catch(function(){ window.alert(NET); });
+  }
+
   function menuItem(label, fn, cls){
     var b = el('button', 'ev-menu-item' + (cls ? ' ' + cls : ''), label); b.type = 'button';
     b.addEventListener('click', function(){ var d = b.closest('details'); if(d) d.removeAttribute('open'); fn(b); });
@@ -479,6 +616,8 @@
     menu.appendChild(menuItem('Plan and limits…', function(){ openPlan(o); }));
     menu.appendChild(menuItem(o.customDomain ? 'Web address…' : 'Set a web address…', function(){ openDomain(o); }));
     menu.appendChild(menuItem('Record a payment…', function(){ recordPayment(o); }));
+    if(o.status === 'ACTIVE' && state.orgs.length > 1) menu.appendChild(menuItem('Fold into another organisation…', function(){ openFold(o); }));
+    if(o.fold && o.fold.canUndo) menu.appendChild(menuItem('Undo the move into ' + o.fold.target + '…', function(){ undoFold(o); }));
     if(o.orgAdminsActive === 0) menu.appendChild(menuItem('Copy activation link', function(b){ copyLink(o, b); }));
     menu.appendChild(el('div', 'ev-menu-sep'));
     menu.appendChild(menuItem(o.status === 'ACTIVE' ? 'Suspend…' : 'Resume', function(){ toggle(o); }, o.status === 'ACTIVE' ? 'danger' : ''));
