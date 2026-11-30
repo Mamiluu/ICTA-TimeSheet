@@ -37,6 +37,26 @@
   .adm-avatar{ flex:none; width:38px; height:38px; border-radius:50%; background:#eef0f4; color:#434a5a; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:14px; }
   .adm-row.is-pending .adm-avatar{ background:var(--c-warn-wash); color:var(--c-warn); }
   .adm-row.is-disabled .adm-avatar, .adm-row.is-paused .adm-avatar{ background:#f1f1f3; color:#9aa1af; }
+  /* ---- Structure: directorates, divisions, programmes ---- */
+  .adm-row.depth-1{ margin-left:26px; } .adm-row.depth-2{ margin-left:52px; } .adm-row.depth-3{ margin-left:78px; }
+  .adm-row.depth-1, .adm-row.depth-2, .adm-row.depth-3{ border-left:3px solid var(--c-line-strong); }
+  .adm-row.k-DIRECTORATE{ background:linear-gradient(90deg, var(--c-soft, #f6f7fa), #fff 40%); }
+  .unit-thumb{ flex:none; width:64px; height:38px; border-radius:6px; border:1px solid var(--c-line); background:#fff center/contain no-repeat; }
+  .unit-thumb.none{ display:flex; align-items:center; justify-content:center; font-size:10px; color:#9aa1af; border-style:dashed; background:#fafbfc; }
+  .kind-chip{ display:inline-block; font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; padding:2px 8px; border-radius:999px; background:#eef0f4; color:#434a5a; margin-right:8px; vertical-align:2px; }
+  .kind-chip.k-DIRECTORATE{ background:#1d2433; color:#fff; } .kind-chip.k-PROGRAMME{ background:#e3f4ea; color:#14683a; }
+  dialog.unit-dlg{ border:0; border-radius:14px; padding:0; width:min(560px, calc(100vw - 24px)); box-shadow:0 24px 70px rgba(15,20,35,.35); }
+  dialog.unit-dlg::backdrop{ background:rgba(15,20,35,.5); }
+  .unit-dlg form{ padding:22px 24px 20px; display:grid; gap:12px; }
+  .unit-dlg h3{ margin:0 0 2px; font-size:19px; }
+  .unit-dlg label{ font-size:12.5px; font-weight:600; color:var(--c-muted); display:grid; gap:5px; }
+  .unit-dlg input, .unit-dlg select, .unit-dlg textarea{ width:100%; margin:0; }
+  .unit-dlg .two{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .unit-dlg .logo-box{ display:flex; align-items:center; gap:14px; padding:12px; border:1px dashed var(--c-line-strong); border-radius:10px; }
+  .unit-dlg .logo-box .unit-thumb{ width:150px; height:64px; }
+  .unit-dlg .hint{ font-size:12px; font-weight:400; color:var(--c-muted); }
+  .unit-dlg .dlg-actions{ display:flex; gap:10px; justify-content:flex-end; margin-top:4px; }
+  @media (max-width:560px){ .unit-dlg .two{ grid-template-columns:1fr; } .adm-row.depth-1,.adm-row.depth-2,.adm-row.depth-3{ margin-left:12px; } }
   .adm-email{ font-weight:700; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .adm-county{ font-size:13px; color:var(--c-muted); }
   .adm-state{ display:flex; flex-direction:column; align-items:flex-start; gap:5px; font-size:12.5px; color:var(--c-muted); }
@@ -255,23 +275,59 @@
     <!-- Departments -->
     <section class="view" data-view="departments" data-title="Departments">
       <div class="sheet wide">
-        <h2 class="section">Departments</h2>
+        <h2 class="section">Structure</h2>
+        <p class="help" style="margin-top:0;">Your directorates, divisions and programmes. Each can carry its own logo, and an event chooses whether its attendance sheet shows the organisation's letterhead or the unit's. A super admin of a directorate or division looks after everything beneath it.</p>
         <div class="toolbar-row">
-          <input type="search" id="deptSearch" placeholder="Search departments" aria-label="Search departments">
+          <input type="search" id="deptSearch" placeholder="Search the structure" aria-label="Search departments">
+          <button type="button" id="seedStructBtn">Load ICT Authority structure</button>
           <button type="button" id="seedBtn">Add standard departments</button>
           <button type="button" id="deptRefreshBtn">Refresh</button>
         </div>
         <div id="deptList"></div>
       </div>
       <div class="sheet wide">
-        <h2 class="section">New department</h2>
+        <h2 class="section">Add a unit</h2>
         <div class="toolbar-row">
-          <input type="text" id="newDeptName" placeholder="e.g. Research &amp; Development" aria-label="Department name" maxlength="80" autocomplete="off" style="flex:1 1 320px; margin:0;">
-          <button type="button" class="primary" id="newDeptBtn">Create department</button>
+          <input type="text" id="newDeptName" placeholder="e.g. Research &amp; Development" aria-label="Unit name" maxlength="80" autocomplete="off" style="flex:1 1 260px; margin:0;">
+          <select id="newDeptKind" aria-label="Type"><option value="DIVISION">Division</option><option value="DIRECTORATE">Directorate</option><option value="PROGRAMME">Programme</option><option value="UNIT">Plain unit</option></select>
+          <select id="newDeptParent" aria-label="Sits under"><option value="">Directly under the organisation</option></select>
+          <button type="button" class="primary" id="newDeptBtn">Create</button>
         </div>
         <p class="note err" id="deptError" style="display:none;"></p>
         <p class="note ok" id="deptOk" style="display:none;"></p>
       </div>
+      <dialog class="unit-dlg" id="unitDlg" aria-labelledby="unitDlgTitle">
+        <form method="dialog" id="unitForm">
+          <h3 id="unitDlgTitle">Letterhead</h3>
+          <div class="two">
+            <label>Type<select id="uKind"><option value="DIRECTORATE">Directorate</option><option value="DIVISION">Division</option><option value="PROGRAMME">Programme</option><option value="UNIT">Plain unit</option></select></label>
+            <label>Sits under<select id="uParent"></select></label>
+          </div>
+          <div class="logo-box">
+            <div class="unit-thumb none" id="uThumb">No logo</div>
+            <div style="display:grid; gap:6px;">
+              <span class="hint">Wide banner logos work well. PNG, JPEG or WebP, up to 300 KB. Without one, the unit uses the logo of the unit above it, then the organisation's.</span>
+              <div style="display:flex; gap:8px;"><button type="button" id="uLogoBtn">Choose logo</button><button type="button" id="uLogoDel" class="danger">Remove</button></div>
+              <input type="file" id="uLogoFile" accept="image/png,image/jpeg,image/webp" style="display:none;">
+            </div>
+          </div>
+          <div class="two">
+            <label>Name on the sheet<input id="uDisplay" maxlength="120" placeholder="Same as the unit's name"><span class="hint">e.g. Kenya Digital Economy Acceleration Project</span></label>
+            <label>Short name<input id="uShort" maxlength="20" placeholder="e.g. KDEAP"></label>
+          </div>
+          <label>Address lines<textarea id="uAddress" rows="3" maxlength="300" placeholder="Leave empty to use the organisation's address"></textarea></label>
+          <div class="two">
+            <label>Phone<input id="uPhone" maxlength="40"></label>
+            <label>Website<input id="uWebsite" maxlength="120"></label>
+          </div>
+          <div class="two">
+            <label>Accent colour<input id="uAccent" maxlength="7" placeholder="#0a7d3e"></label>
+            <label style="align-content:end;"><span style="display:flex; gap:8px; align-items:center; font-weight:600; color:var(--c-text);"><input type="checkbox" id="uDefault" style="width:auto; margin:0;"> New events start with this letterhead</span></label>
+          </div>
+          <p class="note err" id="uErr" style="display:none; margin:0;"></p>
+          <div class="dlg-actions"><button type="button" id="uCancel">Cancel</button><button type="submit" class="primary" id="uSave">Save</button></div>
+        </form>
+      </dialog>
     </section>
 
     <!-- Super admins -->
