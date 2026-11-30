@@ -17,7 +17,7 @@ import { randomToken, hashToken } from '../lib/tokens.js';
 import { writeAudit, verifyChain } from '../lib/audit.js';
 import { sendAttendanceConfirmationEmail } from '../lib/mailer.js';
 import { logger } from '../lib/logger.js';
-import { resolveBrand, DEFAULT_ORG_SLUG, monogramSvg, brandFromOrg, brandForOrgId, brandForEvent, emailBrand } from '../lib/brand.js';
+import { resolveBrand, DEFAULT_ORG_SLUG, monogramSvg, brandFromOrg, brandForEvent, emailBrand } from '../lib/brand.js';
 import { dayIsOpen, dayOpensAt, dayClosesAt, ensureFirstDay, pickSigningDay, anchorDayFor } from '../lib/days.js';
 import { geoStatusFor } from '../lib/geo.js';
 import { liveCheck, makeProof, shortCodeIsValid, LIVE_REFUSAL } from '../lib/liveCode.js';

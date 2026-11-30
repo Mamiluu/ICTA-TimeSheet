@@ -68,5 +68,12 @@ export async function loadSessionUser(req) {
   if (departmentPaused(session.user)) return null;
   if (organisationSuspended(session.user)) return null;
 
-  return session.user;
+  // A unit's super admin looks after the unit and everything beneath it (a directorate sees its divisions
+  // and their programmes). Worked out once here so every route can use the same list.
+  const u = session.user;
+  u.scopeDepartmentIds = u.departmentId ? [u.departmentId] : [];
+  if (u.role === 'SUPER_ADMIN' && u.departmentId) {
+    u.scopeDepartmentIds = descendantIds(await unitsOfOrg(u.organisationId), u.departmentId);
+  }
+  return u;
 }
