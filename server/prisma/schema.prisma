@@ -426,6 +426,11 @@ model Event {
   departmentId String?
   department   Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
 
+  // Whose letterhead the attendance sheet carries: one of the organisation's units (a division or a
+  // programme such as KDEAP). Null means the organisation's own, original letterhead.
+  letterheadUnitId String?
+  letterheadUnit   Department? @relation("EventLetterhead", fields: [letterheadUnitId], references: [id], onDelete: SetNull)
+
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
 
@@ -433,6 +438,7 @@ model Event {
   @@index([county])
   @@index([ownerId])
   @@index([departmentId])
+  @@index([letterheadUnitId])
 }
 
 // A laptop or projector paired to an event's live code screen, so one organiser can put several screens
@@ -654,13 +660,45 @@ model Department {
   financeEmail   String?
   createdAt      DateTime     @default(now())
 
+  // Where this unit sits. A directorate holds divisions; a division can hold programmes. Null parent
+  // means it sits directly under the organisation (a directorate, or an independent division).
+  // kind is DIRECTORATE, DIVISION, PROGRAMME or UNIT (a plain department that has not been placed).
+  parentId  String?
+  parent    Department?  @relation("UnitTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  Department[] @relation("UnitTree")
+  kind      String       @default("UNIT")
+  shortName String?
+
+  // The unit's own letterhead. Anything left empty is taken from the nearest unit above it, and then
+  // from the organisation. A logo is stored apart (DepartmentLogo) so reading a unit never drags an image.
+  displayName String?
+  address     String?
+  phone       String?
+  website     String?
+  accentColor String?
+  logoMime    String?
+  logoVersion Int     @default(0)
+  logo        DepartmentLogo?
+  // When true, new events made in this unit start with this unit's letterhead instead of the organisation's.
+  brandByDefault Boolean @default(false)
+
   users  User[]
   events Event[]
+  lettered Event[] @relation("EventLetterhead")
 
   // The same department name can exist in two organisations.
   @@unique([organisationId, name])
   @@unique([organisationId, slug])
   @@index([organisationId])
+  @@index([parentId])
+}
+
+model DepartmentLogo {
+  departmentId String     @id
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  data         Bytes
+  mime         String
+  updatedAt    DateTime   @updatedAt
 }
 
 // What the platform owner charges for each plan, in Kenya shillings. Prices are the owner's own business
