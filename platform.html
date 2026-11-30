@@ -45,18 +45,26 @@
   .unit-thumb.none{ display:flex; align-items:center; justify-content:center; font-size:10px; color:#9aa1af; border-style:dashed; background:#fafbfc; }
   .kind-chip{ display:inline-block; font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; padding:2px 8px; border-radius:999px; background:#eef0f4; color:#434a5a; margin-right:8px; vertical-align:2px; }
   .kind-chip.k-DIRECTORATE{ background:#1d2433; color:#fff; } .kind-chip.k-PROGRAMME{ background:#e3f4ea; color:#14683a; }
-  dialog.unit-dlg{ border:0; border-radius:14px; padding:0; width:min(560px, calc(100vw - 24px)); box-shadow:0 24px 70px rgba(15,20,35,.35); }
+  /* The dialog is plain stacked blocks (no grid rows to squeeze) and scrolls as a whole when the screen is short. */
+  dialog.unit-dlg{ border:0; border-radius:14px; padding:0; width:min(580px, calc(100vw - 24px)); max-height:92vh; overflow-y:auto; box-shadow:0 24px 70px rgba(15,20,35,.35); }
   dialog.unit-dlg::backdrop{ background:rgba(15,20,35,.5); }
-  .unit-dlg form{ padding:22px 24px 20px; display:grid; gap:12px; }
-  .unit-dlg h3{ margin:0 0 2px; font-size:19px; }
-  .unit-dlg label{ font-size:12.5px; font-weight:600; color:var(--c-muted); display:grid; gap:5px; }
-  .unit-dlg input, .unit-dlg select, .unit-dlg textarea{ width:100%; margin:0; }
-  .unit-dlg .two{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-  .unit-dlg .logo-box{ display:flex; align-items:center; gap:14px; padding:12px; border:1px dashed var(--c-line-strong); border-radius:10px; }
-  .unit-dlg .logo-box .unit-thumb{ width:150px; height:64px; }
-  .unit-dlg .hint{ font-size:12px; font-weight:400; color:var(--c-muted); }
-  .unit-dlg .dlg-actions{ display:flex; gap:10px; justify-content:flex-end; margin-top:4px; }
-  @media (max-width:560px){ .unit-dlg .two{ grid-template-columns:1fr; } .adm-row.depth-1,.adm-row.depth-2,.adm-row.depth-3{ margin-left:12px; } }
+  .unit-dlg form{ display:block; padding:24px 26px 22px; margin:0; }
+  .unit-dlg form > *{ margin:0 0 16px; }
+  .unit-dlg h3{ margin:0 0 18px; font-size:20px; letter-spacing:-.01em; }
+  .unit-dlg label{ display:block; font-size:12.5px; font-weight:600; color:var(--c-muted); }
+  .unit-dlg label > input, .unit-dlg label > select, .unit-dlg label > textarea{ display:block; width:100%; box-sizing:border-box; margin:6px 0 0; }
+  .unit-dlg .two{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 16px; align-items:start; }
+  .unit-dlg .logo-box{ display:flex; align-items:center; gap:16px; padding:14px; border:1px dashed var(--c-line-strong); border-radius:10px; background:#fafbfc; }
+  .unit-dlg .logo-box .unit-thumb{ flex:none; width:150px; height:64px; }
+  .unit-dlg .logo-side{ flex:1 1 auto; min-width:0; }
+  .unit-dlg .logo-side .hint{ display:block; margin:0 0 10px; }
+  .unit-dlg .logo-side button{ margin:0 8px 0 0; }
+  .unit-dlg .hint{ display:block; font-size:12px; font-weight:400; line-height:1.45; color:var(--c-muted); margin-top:5px; }
+  .unit-dlg .tick{ display:flex; align-items:center; gap:9px; font-weight:600; color:var(--c-text); margin-top:30px; }
+  .unit-dlg .tick input{ width:auto; margin:0; flex:none; }
+  .unit-dlg .dlg-actions{ display:flex; gap:10px; justify-content:flex-end; margin:6px 0 0; }
+  .unit-dlg .dlg-actions button{ margin:0; }
+  @media (max-width:560px){ .unit-dlg .two{ grid-template-columns:1fr; } .unit-dlg .logo-box{ flex-direction:column; align-items:flex-start; } .unit-dlg .tick{ margin-top:0; } .adm-row.depth-1,.adm-row.depth-2,.adm-row.depth-3{ margin-left:12px; } }
   .adm-email{ font-weight:700; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .adm-county{ font-size:13px; color:var(--c-muted); }
   .adm-state{ display:flex; flex-direction:column; align-items:flex-start; gap:5px; font-size:12.5px; color:var(--c-muted); }
@@ -305,9 +313,9 @@
           </div>
           <div class="logo-box">
             <div class="unit-thumb none" id="uThumb">No logo</div>
-            <div style="display:grid; gap:6px;">
+            <div class="logo-side">
               <span class="hint">Wide banner logos work well. PNG, JPEG or WebP, up to 300 KB. Without one, the unit uses the logo of the unit above it, then the organisation's.</span>
-              <div style="display:flex; gap:8px;"><button type="button" id="uLogoBtn">Choose logo</button><button type="button" id="uLogoDel" class="danger">Remove</button></div>
+              <button type="button" id="uLogoBtn">Choose logo</button><button type="button" id="uLogoDel" class="danger">Remove</button>
               <input type="file" id="uLogoFile" accept="image/png,image/jpeg,image/webp" style="display:none;">
             </div>
           </div>
@@ -322,9 +330,9 @@
           </div>
           <div class="two">
             <label>Accent colour<input id="uAccent" maxlength="7" placeholder="#0a7d3e"></label>
-            <label style="align-content:end;"><span style="display:flex; gap:8px; align-items:center; font-weight:600; color:var(--c-text);"><input type="checkbox" id="uDefault" style="width:auto; margin:0;"> New events start with this letterhead</span></label>
+            <label class="tick"><input type="checkbox" id="uDefault"> <span>New events start with this letterhead</span></label>
           </div>
-          <p class="note err" id="uErr" style="display:none; margin:0;"></p>
+          <p class="note err" id="uErr" style="display:none;"></p>
           <div class="dlg-actions"><button type="button" id="uCancel">Cancel</button><button type="submit" class="primary" id="uSave">Save</button></div>
         </form>
       </dialog>
