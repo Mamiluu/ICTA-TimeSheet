@@ -544,6 +544,14 @@
       <input type="text" id="venueTemplateName" placeholder="Name this venue, e.g. &quot;Mombasa County Hall&quot;">
     </div>
 
+    <div id="letterheadField" class="event-opts" style="display:none; margin:14px 0 6px;">
+      <label for="newLetterhead" style="font-weight:600;">Letterhead on the attendance sheet</label>
+      <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <select id="newLetterhead" style="flex:1 1 260px; min-width:0; margin:0;"></select>
+        <span id="letterheadThumb" aria-hidden="true" style="width:120px; height:44px; border:1px solid #d9dce3; border-radius:6px; background:#fff center/contain no-repeat;"></span>
+      </div>
+      <span style="color:#777;font-size:12px;">Choose the original letterhead, or the logo and name of your division or programme. It appears on the printed sheet, the PDF and the sign-in page.</span>
+    </div>
     <label class="event-opts" style="display:flex; align-items:flex-start; gap:8px; font-weight:normal; color:#444;">
       <input type="checkbox" id="newCertificates" checked style="margin:3px 0 0; width:auto;">
       <span><strong>Offer attendance certificates</strong><br><span style="color:#777;font-size:12px;">After the last day, each attendee can get a certificate listing the days they attended. Anyone can verify it with its QR code.</span></span>
@@ -1558,6 +1566,34 @@
   });
   window.addEventListener('hashchange', function(){ showView(location.hash.replace('#', '')); });
 
+  // Letterhead choice: shown only when the admin's unit (or one around it) has a logo of its own to offer.
+  var letterheadDefault = '', letterheadLogos = {};
+  function paintLetterheadThumb(){
+    var v = document.getElementById('newLetterhead').value;
+    document.getElementById('letterheadThumb').style.backgroundImage = v && letterheadLogos[v] ? 'url("' + letterheadLogos[v] + '")' : 'none';
+  }
+  function setLetterhead(id){
+    var sel = document.getElementById('newLetterhead');
+    sel.value = id && letterheadLogos[id] ? id : '';
+    paintLetterheadThumb();
+  }
+  document.getElementById('newLetterhead').addEventListener('change', paintLetterheadThumb);
+  function loadLetterheads(){
+    API.get('/api/admin/letterheads').then(function(r){
+      if(r.status !== 200 || !r.data.ok || !r.data.units.length) return;
+      var sel = document.getElementById('newLetterhead'); sel.textContent = '';
+      var o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Original letterhead'; sel.appendChild(o0);
+      r.data.units.forEach(function(u){
+        letterheadLogos[u.id] = u.logoUrl;
+        var o = document.createElement('option'); o.value = u.id; o.textContent = u.name; sel.appendChild(o);
+      });
+      letterheadDefault = r.data.defaultId || '';
+      document.getElementById('letterheadField').style.display = '';
+      if(!editingEventId) setLetterhead(letterheadDefault);
+    }).catch(function(){});
+  }
+  loadLetterheads();
+
   function resetForm(){
     editingEventId = null;
     formTitle.textContent = 'Create a new event';
@@ -1569,6 +1605,7 @@
     newTimezone.value = 'Africa/Nairobi';
     newLocType = 'PHYSICAL'; applyLocType();
     document.getElementById('newCertificates').checked = true;
+    setLetterhead(letterheadDefault);
     newAddress.value = ''; newMeetingLink.value = '';
     newLatitude.value = ''; newLongitude.value = '';
     geoCheckBox.checked = false; geoRadius.value = '300'; clearPin(); syncGeoPanel();
@@ -1620,6 +1657,7 @@
     newTimezone.value = ev.timezone;
     newLocType = ev.locationType; applyLocType();
     document.getElementById('newCertificates').checked = ev.certificatesEnabled !== false;
+    setLetterhead(ev.letterheadUnitId || '');
     newAddress.value = ev.address || '';
     newMeetingLink.value = ev.meetingLink || '';
     // No map/search UI sets these anymore, but an event geocoded back when
@@ -1667,6 +1705,7 @@
       meetingLink: newLocType === 'VIRTUAL' ? newMeetingLink.value.trim() : '',
       certificatesEnabled: document.getElementById('newCertificates').checked
     };
+    if(!document.getElementById('letterheadField').style.display) payload.letterheadUnitId = document.getElementById('newLetterhead').value || null;
     if(eventKind === 'DUTY_ROLL'){
       payload.kind = 'DUTY_ROLL';
       payload.authorisedBy = document.getElementById('dutyAuthBy').value.trim();

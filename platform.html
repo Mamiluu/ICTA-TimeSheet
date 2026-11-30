@@ -236,7 +236,7 @@
     <nav>
       <div class="nav-group">Main</div>
       <a class="nav-item" href="#overview" data-nav="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg><span>Overview</span></a>
-      <a class="nav-item" href="#departments" data-nav="departments"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 10h.01M15 10h.01"/></svg><span>Departments</span><span class="badge-count" id="deptCountBadge" hidden></span></a>
+      <a class="nav-item" href="#departments" data-nav="departments"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 10h.01M15 10h.01"/></svg><span>Structure</span><span class="badge-count" id="deptCountBadge" hidden></span></a>
       <a class="nav-item" href="#admins" data-nav="admins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Super admins</span></a>
       <div class="nav-group">Manage</div>
       <a class="nav-item" href="#add" data-nav="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8v8M8 12h8"/></svg><span>Add super admin</span></a>
@@ -657,14 +657,114 @@
     DEPARTMENT_EXISTS: 'A department with that name already exists.'
   };
 
+  var KIND_NAME = { DIRECTORATE: 'Directorate', DIVISION: 'Division', PROGRAMME: 'Programme', UNIT: 'Unit' };
+
+  // Parents before children, each level in name order, with how deep each one sits.
+  function treeOrder(list){
+    var kids = {}, ids = {}, out = [];
+    list.forEach(function(d){ ids[d.id] = true; });
+    list.forEach(function(d){ var p = d.parentId && ids[d.parentId] ? d.parentId : ''; (kids[p] = kids[p] || []).push(d); });
+    function walk(p, depth){
+      (kids[p] || []).sort(function(a, b){ return a.name.localeCompare(b.name); }).forEach(function(d){ d._depth = depth; out.push(d); walk(d.id, depth + 1); });
+    }
+    walk('', 0);
+    return out;
+  }
+  function descendants(id){
+    var out = {}; out[id] = true; var grew = true;
+    while(grew){ grew = false; deptCache.forEach(function(d){ if(d.parentId && out[d.parentId] && !out[d.id]){ out[d.id] = true; grew = true; } }); }
+    return out;
+  }
+  function fillParentSelect(sel, selfId, current, blank){
+    var banned = selfId ? descendants(selfId) : {};
+    sel.textContent = '';
+    var o0 = el('option', null, blank); o0.value = ''; sel.appendChild(o0);
+    treeOrder(deptCache).forEach(function(d){
+      if(banned[d.id]) return;
+      var o = el('option', null, new Array((d._depth || 0) + 1).join('— ') + d.name); o.value = d.id; sel.appendChild(o);
+    });
+    sel.value = current || '';
+  }
+
+  // --- The letterhead / place dialog ---
+  var unitDlg = document.getElementById('unitDlg'), editing = null;
+  function showUErr(t){ var n = document.getElementById('uErr'); n.textContent = t || ''; n.style.display = t ? '' : 'none'; }
+  function paintThumb(url){
+    var th = document.getElementById('uThumb');
+    if(url){ th.className = 'unit-thumb'; th.textContent = ''; th.style.backgroundImage = 'url("' + url + '")'; }
+    else { th.className = 'unit-thumb none'; th.textContent = 'No logo'; th.style.backgroundImage = ''; }
+  }
+  function openUnitDlg(d){
+    editing = d; showUErr('');
+    document.getElementById('unitDlgTitle').textContent = d.name;
+    document.getElementById('uKind').value = d.kind || 'UNIT';
+    fillParentSelect(document.getElementById('uParent'), d.id, d.parentId, 'Directly under the organisation');
+    document.getElementById('uDisplay').value = d.displayName || '';
+    document.getElementById('uShort').value = d.shortName || '';
+    document.getElementById('uAddress').value = d.address || '';
+    document.getElementById('uPhone').value = d.phone || '';
+    document.getElementById('uWebsite').value = d.website || '';
+    document.getElementById('uAccent').value = d.accentColor || '';
+    document.getElementById('uDefault').checked = !!d.brandByDefault;
+    paintThumb(d.logoUrl);
+    document.getElementById('uLogoDel').style.display = d.logoUrl ? '' : 'none';
+    unitDlg.showModal();
+  }
+  document.getElementById('uCancel').addEventListener('click', function(){ unitDlg.close(); });
+  document.getElementById('uLogoBtn').addEventListener('click', function(){ document.getElementById('uLogoFile').click(); });
+  document.getElementById('uLogoFile').addEventListener('change', function(){
+    var f = this.files && this.files[0]; this.value = '';
+    if(!f || !editing) return;
+    if(f.size > 300 * 1024){ showUErr('The logo must be 300 KB or smaller.'); return; }
+    showUErr('');
+    fetch('/api/platform/departments/' + editing.id + '/logo', { method: 'PUT', credentials: 'include', headers: { 'Content-Type': f.type }, body: f })
+      .then(function(r){ return r.json(); })
+      .then(function(r){
+        if(!r.ok){ showUErr(r.message || 'Could not save the logo.'); return; }
+        editing.logoUrl = r.logoUrl; paintThumb(r.logoUrl); document.getElementById('uLogoDel').style.display = ''; loadDepts();
+      }).catch(function(){ showUErr(NET_ERR); });
+  });
+  document.getElementById('uLogoDel').addEventListener('click', function(){
+    if(!editing) return;
+    API.del('/api/platform/departments/' + editing.id + '/logo').then(function(r){
+      if(!r.data.ok){ showUErr(r.data.message || 'Could not remove the logo.'); return; }
+      editing.logoUrl = null; paintThumb(null); document.getElementById('uLogoDel').style.display = 'none'; loadDepts();
+    }).catch(function(){ showUErr(NET_ERR); });
+  });
+  document.getElementById('unitForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    if(!editing) return;
+    var body = {
+      kind: document.getElementById('uKind').value,
+      parentId: document.getElementById('uParent').value || null,
+      displayName: document.getElementById('uDisplay').value,
+      shortName: document.getElementById('uShort').value,
+      address: document.getElementById('uAddress').value,
+      phone: document.getElementById('uPhone').value,
+      website: document.getElementById('uWebsite').value,
+      accentColor: document.getElementById('uAccent').value,
+      brandByDefault: document.getElementById('uDefault').checked
+    };
+    var btn = document.getElementById('uSave'); btn.disabled = true;
+    API.patch('/api/platform/departments/' + editing.id, body).then(function(r){
+      btn.disabled = false;
+      if(!r.data.ok){ showUErr(r.data.message || DEPT_ERRORS[r.data.error] || 'Could not save.'); return; }
+      unitDlg.close(); refreshAll();
+    }).catch(function(){ btn.disabled = false; showUErr(NET_ERR); });
+  });
+
   function buildDeptRow(d){
-    var row = el('article', 'adm-row ' + (d.active ? 'is-active' : 'is-paused'));
+    var row = el('article', 'adm-row depth-' + Math.min(d._depth || 0, 3) + ' k-' + (d.kind || 'UNIT') + ' ' + (d.active ? 'is-active' : 'is-paused'));
     var who = el('div', 'adm-who');
-    who.appendChild(el('span', 'adm-avatar', d.name.charAt(0).toUpperCase()));
+    if(d.logoUrl){ var th = el('span', 'unit-thumb'); th.style.backgroundImage = 'url("' + d.logoUrl + '")'; th.title = 'Has its own logo'; who.appendChild(th); }
+    else who.appendChild(el('span', 'adm-avatar', d.name.charAt(0).toUpperCase()));
     var text = el('div'); text.style.minWidth = '0';
     var nm = el('div', 'adm-email', d.name); nm.title = d.name;
     text.appendChild(nm);
-    text.appendChild(el('div', 'adm-county', plural(d.events, 'event') + ' · ' + plural(d.countyAdmins, 'county admin') + (d.financeEmail ? ' · finance: ' + d.financeEmail : '')));
+    var sub = el('div', 'adm-county');
+    sub.appendChild(el('span', 'kind-chip k-' + (d.kind || 'UNIT'), KIND_NAME[d.kind] || 'Unit'));
+    sub.appendChild(document.createTextNode(plural(d.events, 'event') + ' · ' + plural(d.countyAdmins, 'county admin') + (d.brandByDefault ? ' · own letterhead by default' : '') + (d.financeEmail ? ' · finance: ' + d.financeEmail : '')));
+    text.appendChild(sub);
     who.appendChild(text);
 
     var state = el('div', 'adm-state');
@@ -686,6 +786,8 @@
     var sum = el('summary', null, 'More'); sum.setAttribute('aria-label', 'More actions for ' + d.name);
     more.appendChild(sum);
     var menu = el('div', 'ev-menu');
+    menu.appendChild(menuItem('Letterhead, logo and place…', function(){ openUnitDlg(d); }));
+    menu.appendChild(menuItem('Add a unit under this', function(){ document.getElementById('newDeptParent').value = d.id; document.getElementById('newDeptKind').value = d.kind === 'DIRECTORATE' ? 'DIVISION' : 'PROGRAMME'; var n = document.getElementById('newDeptName'); n.scrollIntoView({ behavior: 'smooth', block: 'center' }); n.focus(); }));
     menu.appendChild(menuItem('Rename', function(){ renameDept(d); }));
     menu.appendChild(menuItem(d.financeEmail ? 'Change finance email' : 'Set finance email', function(){ setFinanceEmail(d); }));
     menu.appendChild(menuItem(d.active ? 'Pause department' : 'Resume department', function(b){ setDeptActive(d, !d.active, b); }, d.active ? 'danger' : ''));
@@ -698,7 +800,7 @@
 
   function renderDepts(){
     var q = (deptSearch.value || '').trim().toLowerCase();
-    var shown = deptCache.filter(function(d){ return !q || d.name.toLowerCase().indexOf(q) !== -1; });
+    var shown = treeOrder(deptCache).filter(function(d){ return !q || d.name.toLowerCase().indexOf(q) !== -1; });
     deptList.textContent = '';
     if(!deptCache.length){ deptList.appendChild(el('p', 'empty', 'No departments yet. Use “Add standard departments” or create one below.')); return; }
     if(!shown.length){ deptList.appendChild(el('p', 'empty', 'No departments match.')); return; }
@@ -719,6 +821,8 @@
       var o2 = el('option', null, d.name); o2.value = d.id; auditDept.appendChild(o2);
     });
     newDept.value = keepNew; auditDept.value = keepAudit;
+    var np = document.getElementById('newDeptParent'), keepParent = np.value;
+    fillParentSelect(np, null, keepParent, 'Directly under the organisation');
     var badge = document.getElementById('deptCountBadge');
     badge.hidden = !deptCache.length; badge.textContent = String(deptCache.length);
   }
@@ -739,13 +843,24 @@
     var btn = this;
     if(!input.value.trim()){ showDeptMsg('err', 'Enter a department name.'); return; }
     btn.disabled = true;
-    API.post('/api/platform/departments', { name: input.value }).then(function(r){
+    API.post('/api/platform/departments', { name: input.value, kind: document.getElementById('newDeptKind').value, parentId: document.getElementById('newDeptParent').value || null }).then(function(r){
       btn.disabled = false;
-      if(r.data.ok){ showDeptMsg('ok', r.data.department.name + ' was created. Now appoint its super admin.'); input.value = ''; refreshAll(); return; }
+      if(r.data.ok){ showDeptMsg('ok', r.data.department.name + ' was created. Set its logo from its More menu, and appoint its super admin.'); input.value = ''; refreshAll(); return; }
       showDeptMsg('err', DEPT_ERRORS[r.data.error] || r.data.message || 'Could not create the department.');
     }).catch(function(){ btn.disabled = false; showDeptMsg('err', NET_ERR); });
   });
   document.getElementById('newDeptName').addEventListener('keydown', function(e){ if(e.key === 'Enter') document.getElementById('newDeptBtn').click(); });
+
+  document.getElementById('seedStructBtn').addEventListener('click', function(){
+    if(!window.confirm('Load the ICT Authority directorates and divisions? Units that already exist (such as Innovation & Incubation) are moved into place, not duplicated. Safe to repeat.')) return;
+    var btn = this; btn.disabled = true;
+    API.post('/api/platform/departments/seed-structure').then(function(r){
+      btn.disabled = false;
+      if(!r.data.ok){ window.alert(r.data.message || 'Could not load the structure.'); return; }
+      window.alert('Added ' + r.data.created.length + ' and placed ' + r.data.moved.length + ' existing unit(s).');
+      refreshAll();
+    }).catch(function(){ btn.disabled = false; window.alert(NET_ERR); });
+  });
 
   document.getElementById('seedBtn').addEventListener('click', function(){
     var btn = this; btn.disabled = true;
