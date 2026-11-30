@@ -117,12 +117,9 @@ export const ICTA_STRUCTURE = [
   { name: TDEL, kind: 'DIVISION', parent: DIPS },
   { name: RIET, kind: 'DIVISION', parent: DIPS },
   { name: 'KDEAP', kind: 'PROGRAMME', parent: DIID, shortName: 'KDEAP', displayName: 'Kenya Digital Economy Acceleration Project' },
-  { name: 'Innovation & Incubation', kind: 'DIVISION', parent: RIET },
-  { name: 'Digital Service & Data Management', kind: 'DIRECTORATE', parent: null },
-  { name: 'Commercialization and Enterprise', kind: 'DIRECTORATE', parent: null },
-  { name: 'Corporate Services', kind: 'DIRECTORATE', parent: null },
-  { name: 'Legal and Board Management Services', kind: 'DIRECTORATE', parent: null },
-  { name: 'Internal Audit', kind: 'DIRECTORATE', parent: null },
-  { name: 'Supply Chain Management', kind: 'DIVISION', parent: null },
-  { name: 'Corporate Communication', kind: 'DIVISION', parent: null }
+  // Innovation & Incubation already exists as a department; it is moved here, not created again.
+  { name: 'Innovation & Incubation', kind: 'PROGRAMME', parent: RIET }
+  // The other directorates (Digital Service & Data Management, Commercialization and Enterprise, Corporate
+  // Services, Legal and Board Management Services, Internal Audit) and the independent divisions (Supply Chain
+  // Management, Corporate Communication) are added once the first directorate is proven in use.
 ];
