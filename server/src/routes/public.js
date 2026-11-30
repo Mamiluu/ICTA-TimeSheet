@@ -234,7 +234,8 @@ function publicEventMeta(event) {
 function canManageEvent(user, event) {
   if (!user) return false;
   // A department super admin manages their own department's events only.
-  if (user.role === 'SUPER_ADMIN') return !!user.departmentId && user.departmentId === event.departmentId;
+  // (and the units beneath it: a directorate's super admin also manages its divisions' events).
+  if (user.role === 'SUPER_ADMIN') return !!event.departmentId && (user.scopeDepartmentIds || [user.departmentId]).includes(event.departmentId);
   // County alone isn't enough now that a county can have multiple active
   // admins (see the per-county cap migration, which lets Nairobi run up to
   // 3) -- without also checking ownerId here, any of that county's admins

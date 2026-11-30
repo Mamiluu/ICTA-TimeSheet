@@ -5,6 +5,8 @@ import crypto from 'node:crypto';
 import { prisma } from './prisma.js';
 import { SESSION_TTL_MS, SESSION_COOKIE_NAME } from './constants.js';
 import { departmentPaused, organisationSuspended } from './userView.js';
+import { unitsOfOrg } from './brand.js';
+import { descendantIds } from './units.js';
 
 function randomSessionId() {
   return crypto.randomBytes(32).toString('base64url');

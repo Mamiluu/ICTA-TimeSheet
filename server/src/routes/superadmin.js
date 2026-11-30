@@ -32,7 +32,7 @@ superadminRouter.use((req, res, next) => {
 });
 
 function findCountyAdmin(req) {
-  return prisma.user.findFirst({ where: { id: req.params.id, role: 'COUNTY_ADMIN', departmentId: req.user.departmentId } });
+  return prisma.user.findFirst({ where: { id: req.params.id, role: 'COUNTY_ADMIN', departmentId: { in: req.user.scopeDepartmentIds } } });
 }
 
 function publicAdmin(u) {
@@ -62,7 +62,7 @@ function sendActivationEmailBestEffort(toEmail, activateUrl, county, organisatio
 
 superadminRouter.get('/admins', ah(async (req, res) => {
   const admins = await prisma.user.findMany({
-    where: { role: 'COUNTY_ADMIN', departmentId: req.user.departmentId },
+    where: { role: 'COUNTY_ADMIN', departmentId: { in: req.user.scopeDepartmentIds } },
     orderBy: { createdAt: 'desc' }
   });
   const activeCount = admins.filter((a) => a.status === 'ACTIVE').length;
@@ -80,7 +80,7 @@ superadminRouter.get('/admins', ah(async (req, res) => {
 // exactly one legitimate access path (a county admin's own event export,
 // audited in admin.js) and this doesn't add a second one.
 superadminRouter.get('/analytics', ah(async (req, res) => {
-  const events = await prisma.event.findMany({ where: { deletedAt: null, departmentId: req.user.departmentId }, select: { id: true, county: true, kind: true, locationType: true, startAt: true } });
+  const events = await prisma.event.findMany({ where: { deletedAt: null, departmentId: { in: req.user.scopeDepartmentIds } }, select: { id: true, county: true, kind: true, locationType: true, startAt: true } });
   const eventIds = events.map((e) => e.id);
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
@@ -309,7 +309,7 @@ superadminRouter.get('/admins/:id/audit', ah(async (req, res) => {
 }));
 
 superadminRouter.get('/audit', ah((req, res) => {
-  const where = { actor: { departmentId: req.user.departmentId } };
+  const where = { actor: { departmentId: { in: req.user.scopeDepartmentIds } } };
   if (req.query.county) {
     where.actor.county = String(req.query.county);
   }
