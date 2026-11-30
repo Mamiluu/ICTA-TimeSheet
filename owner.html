@@ -175,6 +175,8 @@
   .fold-em{ font-weight:600; word-break:break-all; }
   .fold-was{ color:var(--c-muted); font-size:12.5px; }
   .fold-arrow{ color:var(--c-muted); }
+  dialog.dlg label.fold-notify{ display:flex; gap:10px; align-items:flex-start; font-weight:500; margin:6px 0 0; }
+  .fold-notify input{ margin:3px 0 0; width:auto; }
   .fold-notes{ margin:0 0 6px; padding:0; list-style:none; font-size:13px; }
   .fold-notes li{ padding:7px 10px; border-radius:var(--r-md); background:var(--c-soft); margin-bottom:6px; }
   .fold-notes li.bad{ background:var(--c-accent-wash); color:var(--c-accent-dark); }
@@ -322,6 +324,7 @@
     <div><label for="foldUnit">As this unit</label><select id="foldUnit"></select></div>
   </div>
   <div id="foldBody"></div>
+  <label class="fold-notify"><input type="checkbox" id="foldNotify" checked> <span>Email everyone who is moved, so nobody is surprised. <span id="foldWho2" class="fold-was"></span></span></label>
   <p class="say err" id="foldErr" style="display:none;"></p>
   <div class="dlg-actions"><button type="button" id="foldCancel">Cancel</button><button type="button" class="primary" id="foldGo" disabled>Move now</button></div>
 </dialog>
@@ -486,7 +489,7 @@
       assignments[id] = tr.querySelector('select').value;
       var c = tr.querySelector('input'); if(c && c.value.trim()) counties[id] = c.value.trim();
     });
-    return { targetOrgId: $('foldTarget').value, unitId: $('foldUnit').value, assignments: assignments, counties: counties };
+    return { targetOrgId: $('foldTarget').value, unitId: $('foldUnit').value, assignments: assignments, counties: counties, notify: $('foldNotify').checked };
   }
   function openFold(o){
     fold = { org: o, ov: null };
@@ -559,6 +562,7 @@
       if(p && !(r.data.problems || []).length){
         p.users.forEach(function(u){ notes.appendChild(el('li', null, u.email + ': ' + (ROLE_WAS[u.from.role] || u.from.role) + ' → ' + (u.action === 'RETIRE' ? 'disabled (kept in the history)' : FOLD_ROLE[u.action] + (u.to.county ? ' · ' + u.to.county : '')))); });
         notes.appendChild(el('li', null, plural(p.events.length, 'event') + ' move into ' + p.unit.name + ' with its letterhead' + (p.handedOver ? '; ' + plural(p.handedOver, 'event') + ' change owner' : '') + (p.countyChanged ? '; ' + plural(p.countyChanged, 'event') + ' take their new owner\'s county' : '') + '. Everyone moved is signed out once, and ' + p.source.name + ' is suspended, not deleted.'));
+        $('foldWho2').textContent = p.willEmail.length ? 'Will be emailed: ' + p.willEmail.join(', ') + '.' : '';
         $('foldGo').disabled = false;
       }
     }).catch(function(){ foldErr(NET); });
@@ -572,14 +576,21 @@
     var btn = $('foldGo'); btn.disabled = true; foldErr('');
     API.post('/api/owner/organisations/' + encodeURIComponent(fold.org.id) + '/fold', foldChoices()).then(function(r){
       if(!r.data.ok){ btn.disabled = false; foldErr(r.data.message || 'Could not move it.'); return; }
-      $('foldDlg').close(); window.alert('Done. ' + r.data.summary.accounts + ' account(s) and ' + r.data.summary.events + ' event(s) are now part of ' + r.data.summary.unit + '.'); load();
+      $('foldDlg').close(); window.alert('Done. ' + r.data.summary.accounts + ' account(s) and ' + r.data.summary.events + ' event(s) are now part of ' + r.data.summary.unit + '.' + noticeText(r.data.notified)); load();
     }).catch(function(){ btn.disabled = false; foldErr(NET); });
   });
+  function noticeText(n){
+    if(!n) return '\n\nNobody was emailed.';
+    var t = '\n\nEmailed ' + plural(n.sent.length, 'person', 'people') + '.';
+    if(n.failed.length) t += '\nCould NOT email: ' + n.failed.join(', ') + '. Please tell them yourself.';
+    if(n.skipped.length) t += '\nNot emailed (never activated): ' + n.skipped.join(', ') + '.';
+    return t;
+  }
   function undoFold(o){
-    if(!window.confirm('Undo the move of ' + o.name + ' into ' + o.fold.target + '?\n\nIts accounts and events go back to ' + o.name + ', exactly as they were.')) return;
+    if(!window.confirm('Undo the move of ' + o.name + ' into ' + o.fold.target + '?\n\nIts accounts and events go back to ' + o.name + ', exactly as they were. The people affected will be emailed.')) return;
     API.post('/api/owner/organisations/' + encodeURIComponent(o.id) + '/fold/undo', { foldId: o.fold.id }).then(function(r){
       if(!r.data.ok){ window.alert(r.data.message || 'Could not undo it.'); return; }
-      load();
+      window.alert('Undone.' + noticeText(r.data.notified)); load();
     }).catch(function(){ window.alert(NET); });
   }
 

@@ -299,6 +299,40 @@ export async function sendPlanRequestEmail(toEmail, d, brandIn = null) {
   await sendViaBrevo({ to: toEmail, subject: `Plan change: ${d.organisation}`, html, brand, kind: 'plan' });
 }
 
+// Tells someone their account was moved when an organisation was folded into a unit of another one (or that the
+// move was reversed). d.kind is SUPER_ADMIN, COUNTY_ADMIN, RETIRE or UNDO. Sent in the look of the organisation
+// they now belong to (the old one, for an undo).
+export async function sendFoldNoticeEmail(toEmail, d, brandIn = null) {
+  const brand = brandOf(brandIn);
+  const p = (t) => `<p style="font-size:13.5px;color:#333;">${t}</p>`;
+  const org = `<strong>${escapeHtml(d.organisation)}</strong>`;
+  const unit = `<strong>${escapeHtml(d.unit)}</strong>`;
+  let subject, body, cta = true;
+  if (d.kind === 'SUPER_ADMIN') {
+    subject = `${d.unit} is now part of ${d.organisation}`;
+    body = p(`${escapeHtml(d.previousOrganisation)} has been brought into ${org} as the ${unit} unit.`)
+      + p(`<strong>What changes for you:</strong> you are now the super admin of ${unit}. Your email address and password are the same, so you log in as before. You look after the unit's county admins and events. Billing, plans and the organisation's structure are handled by ${org}'s own administrators.`)
+      + p('Every event and attendance record is exactly as you left it.');
+  } else if (d.kind === 'COUNTY_ADMIN') {
+    subject = `Your account now belongs to ${d.unit}`;
+    body = p(`${escapeHtml(d.previousOrganisation)} has been brought into ${org} as the ${unit} unit.`)
+      + p(`<strong>What changes for you:</strong> you are now a county admin${d.county ? ` for <strong>${escapeHtml(d.county)}</strong>` : ''} in ${unit}. Your email address and password are the same.${d.superAdminEmail ? ` Your super admin is ${escapeHtml(d.superAdminEmail)}.` : ''}`)
+      + p('Your events and their records are all still there.');
+  } else if (d.kind === 'RETIRE') {
+    cta = false;
+    subject = `Your ${d.previousOrganisation} account has been closed`;
+    body = p(`${escapeHtml(d.previousOrganisation)} has been brought into ${org} as the ${unit} unit, and this account has been closed as part of the move.`)
+      + p(`Nothing was deleted. Your events and their records are kept${d.heirEmail ? ` and are now managed by <strong>${escapeHtml(d.heirEmail)}</strong>` : ''}.`)
+      + p('If you think this is a mistake, reply to this email or contact your administrator.');
+  } else {
+    subject = `The move of ${d.previousOrganisation} was reversed`;
+    body = p(`The move of ${escapeHtml(d.previousOrganisation)} into ${escapeHtml(d.organisation)} was reversed. Your account is back exactly as it was before, with the same role, events and records.`)
+      + p('You were signed out once. Log in again as usual.');
+  }
+  const html = wrapHtml(brand, `${body}${cta ? button(brand, escapeHtml(d.loginUrl), 'Log in') : ''}`);
+  await sendViaBrevo({ to: toEmail, subject, html, brand, kind: 'fold' });
+}
+
 export async function sendSignupDeclinedEmail(toEmail, contactName, organisationName, reason, brandIn = null) {
   const brand = brandOf(brandIn || platformEmailBrand());
   const html = wrapHtml(

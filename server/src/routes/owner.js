@@ -439,7 +439,7 @@ ownerRouter.get('/organisations/:id/fold', ah(async (req, res) => {
 function foldInput(req) {
   const b = req.body || {};
   const dict = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-  return { sourceId: req.params.id, targetId: String(b.targetOrgId || ''), unitId: String(b.unitId || ''), assignments: dict(b.assignments), counties: dict(b.counties) };
+  return { sourceId: req.params.id, targetId: String(b.targetOrgId || ''), unitId: String(b.unitId || ''), assignments: dict(b.assignments), counties: dict(b.counties), notify: b.notify !== false };
 }
 
 // preview: true works out the plan and writes nothing; without it the move is made.
@@ -454,9 +454,9 @@ ownerRouter.post('/organisations/:id/fold', ah(async (req, res) => {
 }));
 
 ownerRouter.post('/organisations/:id/fold/undo', ah(async (req, res) => {
-  const done = await undoFold(req.body && req.body.foldId, req.user, req);
+  const done = await undoFold(req.body && req.body.foldId, req.user, req, { notify: !req.body || req.body.notify !== false });
   if (done.problem) return res.status(400).json({ ok: false, error: 'CANNOT_UNDO', message: done.problem });
-  res.json({ ok: true });
+  res.json({ ok: true, notified: done.notified });
 }));
 
 ownerRouter.get('/health', ah(async (req, res) => {

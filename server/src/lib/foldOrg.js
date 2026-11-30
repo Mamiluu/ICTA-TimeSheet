@@ -16,6 +16,31 @@ import { KENYA_COUNTIES } from './constants.js';
 import { writeAudit } from './audit.js';
 import { invalidateBrandCache } from './brand.js';
 import { MAX_SUPER_ADMINS_PER_DEPARTMENT } from './departments.js';
+import { brandFromOrg, emailBrand } from './brand.js';
+import { baseUrlFor } from './tenantHost.js';
+import { sendFoldNoticeEmail } from './mailer.js';
+import { logger } from './logger.js';
+
+// Emails each moved account, one by one, and reports who could not be reached. A failed email never undoes or
+// blocks the move: the owner is told which people to tell themselves. Accounts that never activated are skipped.
+async function notifyAll(orgRow, items) {
+  const brand = emailBrand(brandFromOrg(orgRow));
+  const loginUrl = `${baseUrlFor(orgRow)}/login`;
+  const sent = [];
+  const failed = [];
+  const skipped = [];
+  for (const it of items) {
+    if (it.status === 'PENDING') { skipped.push(it.email); continue; }
+    try {
+      await sendFoldNoticeEmail(it.email, { ...it.d, loginUrl }, brand);
+      sent.push(it.email);
+    } catch (err) {
+      logger.error('fold notice failed', { stack: err.stack });
+      failed.push(it.email);
+    }
+  }
+  return { sent, failed, skipped };
+}
 
 export const FOLD_ACTIONS = ['SUPER_ADMIN', 'COUNTY_ADMIN', 'RETIRE'];
 export const UNDO_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -131,6 +156,8 @@ export async function planFold({ sourceId, targetId, unitId, assignments = {}, c
     unit: { id: unit.id, name: unit.name },
     users: userPlan,
     events: moves,
+    // Who would be emailed: everyone who has ever activated. Accounts still waiting for activation are skipped.
+    willEmail: users.filter((u) => u.status !== 'PENDING').map((u) => u.email),
     handedOver: moves.filter((m) => m.ownerFrom !== m.ownerTo).length,
     countyChanged: moves.filter((m) => m.countyFrom !== m.countyTo).length
   };
@@ -162,12 +189,24 @@ export async function applyFold(input, actor, req) {
   const summary = { source: plan.source.slug, target: plan.target.name, unit: plan.unit.name, accounts: plan.users.length, events: plan.events.length, handedOver: plan.handedOver };
   const entry = await writeAudit({ actorId: actor.id, action: 'ORG_FOLDED_INTO_UNIT', targetType: 'Department', targetId: plan.unit.id, metadata: { ...summary, sourceId: plan.source.id, targetId: plan.target.id, unitId: plan.unit.id, before }, req, organisationId: plan.target.id });
   await writeAudit({ actorId: actor.id, action: 'ORG_FOLDED_AWAY', targetType: 'Organisation', targetId: plan.source.id, metadata: { ...summary, foldId: entry.id }, req, organisationId: plan.source.id });
-  return { foldId: entry.id, summary };
+
+  let notified = null;
+  if (input.notify !== false) {
+    const targetOrg = await prisma.organisation.findUnique({ where: { id: plan.target.id } });
+    const superAdminEmail = (plan.users.find((u) => u.action === 'SUPER_ADMIN') || {}).email || null;
+    const heirEmail = (plan.users.find((u) => u.action === 'COUNTY_ADMIN') || {}).email || null;
+    notified = await notifyAll(targetOrg, plan.users.map((u) => ({
+      email: u.email,
+      status: u.from.status,
+      d: { kind: u.action, organisation: plan.target.name, previousOrganisation: plan.source.name, unit: plan.unit.name, county: u.to.county, superAdminEmail, heirEmail }
+    })));
+  }
+  return { foldId: entry.id, summary, notified };
 }
 
 // Puts everything back as the snapshot says, for a week after the move. Only what the move touched is restored;
 // events created in the unit since are left where they are.
-export async function undoFold(foldId, actor, req) {
+export async function undoFold(foldId, actor, req, { notify = true } = {}) {
   const entry = await prisma.auditLog.findUnique({ where: { id: String(foldId || '') } });
   if (!entry || entry.action !== 'ORG_FOLDED_INTO_UNIT' || !entry.metadata || !entry.metadata.before) return { problem: 'That move was not found.' };
   if (Date.now() - entry.createdAt.getTime() > UNDO_WINDOW_MS) return { problem: 'It can only be undone within 7 days of the move.' };
@@ -186,7 +225,14 @@ export async function undoFold(foldId, actor, req) {
   const meta = { foldId: entry.id, source: m.source, target: m.target, unit: m.unit };
   await writeAudit({ actorId: actor.id, action: 'ORG_FOLD_UNDONE', targetType: 'Organisation', targetId: m.sourceId, metadata: meta, req, organisationId: m.sourceId });
   await writeAudit({ actorId: actor.id, action: 'ORG_FOLD_UNDONE', targetType: 'Department', targetId: m.unitId, metadata: meta, req, organisationId: m.targetId });
-  return { ok: true };
+
+  let notified = null;
+  if (notify) {
+    const sourceOrg = await prisma.organisation.findUnique({ where: { id: m.sourceId } });
+    const people = await prisma.user.findMany({ where: { id: { in: b.users.map((u) => u.id) } }, select: { email: true, status: true } });
+    notified = await notifyAll(sourceOrg, people.map((u) => ({ email: u.email, status: u.status, d: { kind: 'UNDO', organisation: m.target, previousOrganisation: sourceOrg.name, unit: m.unit } })));
+  }
+  return { ok: true, notified };
 }
 
 // For the organisation list: the most recent move out of each organisation that can still be undone.
