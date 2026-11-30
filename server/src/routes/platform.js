@@ -24,6 +24,7 @@ import { MODULES, PLANS } from '../lib/plans.js';
 import { billingState } from '../lib/organisations.js';
 import { catalog as billingCatalog, suggestion, usageLevel, REQUESTABLE } from '../lib/billing.js';
 import { chainHead, lastAnchorAt, sendAnchor, checkAnchor } from '../lib/anchor.js';
+import { UNIT_KINDS, KIND_LABEL, mayHold, wouldLoop, ICTA_STRUCTURE } from '../lib/units.js';
 import { DEFAULT_DEPARTMENTS, MAX_SUPER_ADMINS_PER_DEPARTMENT, cleanDepartmentName, departmentSlug } from '../lib/departments.js';
 
 // The platform admin runs the organisation-wide account: departments and the
@@ -128,6 +129,16 @@ platformRouter.get('/departments', ah(async (req, res) => {
       slug: d.slug,
       active: d.active,
       financeEmail: d.financeEmail,
+      parentId: d.parentId,
+      kind: d.kind,
+      shortName: d.shortName,
+      displayName: d.displayName,
+      address: d.address,
+      phone: d.phone,
+      website: d.website,
+      accentColor: d.accentColor,
+      brandByDefault: d.brandByDefault,
+      logoUrl: d.logoMime ? `/api/unit-logo/${d.id}?v=${d.logoVersion}` : null,
       createdAt: d.createdAt,
       superAdmins: count('SUPER_ADMIN'),
       activeSuperAdmins: count('SUPER_ADMIN', 'ACTIVE'),
@@ -139,13 +150,30 @@ platformRouter.get('/departments', ah(async (req, res) => {
   res.json({ ok: true, departments: rows, maxSuperAdmins: MAX_SUPER_ADMINS_PER_DEPARTMENT });
 }));
 
+// Checks where a unit is being placed: the parent must be in this organisation, may hold that kind, and must
+// not be the unit itself or one of its own descendants. Returns { ok } or { error, message }.
+async function checkPlacement(orgId, id, kind, parentId) {
+  if (!UNIT_KINDS.includes(kind)) return { error: 'INVALID_KIND', message: 'Choose directorate, division, programme or unit.' };
+  if (!parentId) return { ok: true };
+  const units = await prisma.department.findMany({ where: { organisationId: orgId }, select: { id: true, parentId: true, kind: true, name: true } });
+  const parent = units.find((u) => u.id === parentId);
+  if (!parent) return { error: 'INVALID_PARENT', message: 'That parent does not exist.' };
+  if (id && wouldLoop(units, id, parentId)) return { error: 'LOOP', message: 'A unit cannot sit under itself or under one of its own sub-units.' };
+  if (!mayHold(parent.kind, kind)) return { error: 'INVALID_PLACEMENT', message: `${parent.name} is a ${KIND_LABEL[parent.kind].toLowerCase()}; it cannot hold a ${KIND_LABEL[kind].toLowerCase()}.` };
+  return { ok: true };
+}
+
 platformRouter.post('/departments', ah(async (req, res) => {
   const name = cleanDepartmentName(req.body.name);
   if (!name) return res.status(400).json({ ok: false, error: 'INVALID_NAME' });
+  const kind = req.body.kind === undefined ? 'UNIT' : String(req.body.kind);
+  const parentId = req.body.parentId || null;
+  const placed = await checkPlacement(req.user.organisationId, null, kind, parentId);
+  if (!placed.ok) return res.status(400).json({ ok: false, error: placed.error, message: placed.message });
 
   let dept;
   try {
-    dept = await prisma.department.create({ data: { organisationId: req.user.organisationId, name, slug: departmentSlug(name) } });
+    dept = await prisma.department.create({ data: { organisationId: req.user.organisationId, name, slug: departmentSlug(name), kind, parentId } });
   } catch (err) {
     if (isUniqueViolation(err)) return res.status(409).json({ ok: false, error: 'DEPARTMENT_EXISTS' });
     throw err;
@@ -193,11 +221,35 @@ platformRouter.patch('/departments/:id', ah(async (req, res) => {
     if (fe && !isValidEmailShape(fe)) return res.status(400).json({ ok: false, error: 'INVALID_EMAIL', message: 'Enter a valid email address, or leave it empty to remove it.' });
     data.financeEmail = fe || null;
   }
+  // Where it sits in the structure.
+  if (req.body.kind !== undefined || req.body.parentId !== undefined) {
+    const kind = req.body.kind === undefined ? dept.kind : String(req.body.kind);
+    const parentId = req.body.parentId === undefined ? dept.parentId : req.body.parentId || null;
+    const placed = await checkPlacement(req.user.organisationId, dept.id, kind, parentId);
+    if (!placed.ok) return res.status(400).json({ ok: false, error: placed.error, message: placed.message });
+    data.kind = kind;
+    data.parentId = parentId;
+  }
+  // Its own letterhead. Empty text clears a field, so it falls back to the unit above.
+  const text = (v, max) => String(v ?? '').trim().slice(0, max) || null;
+  for (const [key, max] of [['shortName', 20], ['displayName', 120], ['address', 300], ['phone', 40], ['website', 120]]) {
+    if (req.body[key] !== undefined) data[key] = text(req.body[key], max);
+  }
+  if (req.body.accentColor !== undefined) {
+    const c = String(req.body.accentColor || '').trim();
+    if (c && !/^#[0-9a-f]{6}$/i.test(c)) return res.status(400).json({ ok: false, error: 'INVALID_COLOUR', message: 'Use a colour like #0a7d3e.' });
+    data.accentColor = c || null;
+  }
+  if (req.body.brandByDefault !== undefined) {
+    if (typeof req.body.brandByDefault !== 'boolean') return res.status(400).json({ ok: false, error: 'INVALID_FLAG' });
+    data.brandByDefault = req.body.brandByDefault;
+  }
   if (!Object.keys(data).length) return res.status(400).json({ ok: false, error: 'NOTHING_TO_UPDATE' });
 
   let updated;
   try {
     updated = await prisma.department.update({ where: { id: dept.id }, data });
+    invalidateBrandCache();
   } catch (err) {
     if (isUniqueViolation(err)) return res.status(409).json({ ok: false, error: 'DEPARTMENT_EXISTS' });
     throw err;
@@ -209,10 +261,80 @@ platformRouter.patch('/departments/:id', ah(async (req, res) => {
   if (data.financeEmail !== undefined && data.financeEmail !== dept.financeEmail) {
     await writeAudit({ actorId: req.user.id, action: 'DEPARTMENT_FINANCE_EMAIL', targetType: 'Department', targetId: dept.id, metadata: { name: updated.name, set: Boolean(data.financeEmail) }, req });
   }
+  const lettered = ['shortName', 'displayName', 'address', 'phone', 'website', 'accentColor', 'brandByDefault'].filter((k) => data[k] !== undefined && data[k] !== dept[k]);
+  if (lettered.length) await writeAudit({ actorId: req.user.id, action: 'UNIT_LETTERHEAD_UPDATED', targetType: 'Department', targetId: dept.id, metadata: { name: updated.name, changed: lettered }, req });
+  if ((data.parentId !== undefined && data.parentId !== dept.parentId) || (data.kind !== undefined && data.kind !== dept.kind)) {
+    await writeAudit({ actorId: req.user.id, action: 'UNIT_MOVED', targetType: 'Department', targetId: dept.id, metadata: { name: updated.name, kind: updated.kind, parentId: updated.parentId }, req });
+  }
   if (data.active !== undefined && data.active !== dept.active) {
     await writeAudit({ actorId: req.user.id, action: data.active ? 'DEPARTMENT_RESUME' : 'DEPARTMENT_PAUSE', targetType: 'Department', targetId: dept.id, metadata: { name: updated.name }, req });
   }
   res.json({ ok: true, department: updated });
+}));
+
+// A unit's logo: the raw image, same rules as the organisation's (PNG, JPEG or WebP, up to 300 KB).
+const unitLogoBody = express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: MAX_LOGO_BYTES + 1024 });
+platformRouter.put('/departments/:id/logo', refuseOversizedLogo, unitLogoBody, ah(async (req, res) => {
+  const dept = await prisma.department.findFirst({ where: { id: req.params.id, organisationId: req.user.organisationId } });
+  if (!dept) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  const data = req.body;
+  if (!Buffer.isBuffer(data) || !data.length) return res.status(400).json({ ok: false, error: 'NO_IMAGE', message: 'Choose a PNG, JPEG or WebP image.' });
+  if (data.length > MAX_LOGO_BYTES) return res.status(413).json({ ok: false, error: 'TOO_LARGE', message: 'The logo must be 300 KB or smaller.' });
+  const mime = detectImage(data);
+  if (!mime) return res.status(400).json({ ok: false, error: 'UNSUPPORTED_IMAGE', message: 'That file is not a PNG, JPEG or WebP image.' });
+  const [, updated] = await prisma.$transaction([
+    prisma.departmentLogo.upsert({ where: { departmentId: dept.id }, create: { departmentId: dept.id, data, mime }, update: { data, mime } }),
+    prisma.department.update({ where: { id: dept.id }, data: { logoMime: mime, logoVersion: { increment: 1 } } })
+  ]);
+  invalidateBrandCache();
+  await writeAudit({ actorId: req.user.id, action: 'UNIT_LOGO_UPDATED', targetType: 'Department', targetId: dept.id, metadata: { name: dept.name, mime, bytes: data.length }, req });
+  res.json({ ok: true, logoUrl: `/api/unit-logo/${dept.id}?v=${updated.logoVersion}` });
+}));
+
+platformRouter.delete('/departments/:id/logo', ah(async (req, res) => {
+  const dept = await prisma.department.findFirst({ where: { id: req.params.id, organisationId: req.user.organisationId } });
+  if (!dept) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  await prisma.$transaction([
+    prisma.departmentLogo.deleteMany({ where: { departmentId: dept.id } }),
+    prisma.department.update({ where: { id: dept.id }, data: { logoMime: null, logoVersion: { increment: 1 } } })
+  ]);
+  invalidateBrandCache();
+  await writeAudit({ actorId: req.user.id, action: 'UNIT_LOGO_REMOVED', targetType: 'Department', targetId: dept.id, metadata: { name: dept.name }, req });
+  res.json({ ok: true });
+}));
+
+// Loads ICT Authority's directorates and divisions. A unit that already exists (by name) is moved into its
+// place, not created again, so the existing Innovation & Incubation department keeps its people and events.
+platformRouter.post('/departments/seed-structure', ah(async (req, res) => {
+  const orgId = req.user.organisationId;
+  const existing = await prisma.department.findMany({ where: { organisationId: orgId } });
+  const byName = new Map(existing.map((d) => [d.name.toLowerCase(), d]));
+  const bySlug = new Map(existing.map((d) => [d.slug, d]));
+  const made = new Map(); // name -> row, so a child finds its parent in the same run
+  const created = [];
+  const moved = [];
+  for (const s of ICTA_STRUCTURE) {
+    const parent = s.parent ? made.get(s.parent) : null;
+    const row = byName.get(s.name.toLowerCase()) || bySlug.get(departmentSlug(s.name));
+    if (row) {
+      const patch = {};
+      if (row.kind !== s.kind) patch.kind = s.kind;
+      if ((row.parentId || null) !== (parent ? parent.id : null)) patch.parentId = parent ? parent.id : null;
+      if (s.shortName && !row.shortName) patch.shortName = s.shortName;
+      if (s.displayName && !row.displayName) patch.displayName = s.displayName;
+      if (Object.keys(patch).length) {
+        made.set(s.name, await prisma.department.update({ where: { id: row.id }, data: patch }));
+        moved.push(s.name);
+      } else made.set(s.name, row);
+    } else {
+      const fresh = await prisma.department.create({ data: { organisationId: orgId, name: s.name, slug: departmentSlug(s.name), kind: s.kind, parentId: parent ? parent.id : null, shortName: s.shortName || null, displayName: s.displayName || null } });
+      made.set(s.name, fresh);
+      created.push(s.name);
+    }
+  }
+  invalidateBrandCache();
+  if (created.length || moved.length) await writeAudit({ actorId: req.user.id, action: 'UNIT_STRUCTURE_LOADED', targetType: 'Department', metadata: { created, moved }, req });
+  res.json({ ok: true, created, moved });
 }));
 
 // Deletes a department that was never used. One with any person (even a disabled account) or any

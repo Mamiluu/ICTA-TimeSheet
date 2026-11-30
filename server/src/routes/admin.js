@@ -26,7 +26,8 @@ import { orgBaseUrl } from '../lib/tenantHost.js';
 import QRCode from 'qrcode';
 import { collectSheet, buildSheetPdf, sheetHead, loadLogo } from '../lib/sheetPdf.js';
 import { sendSheetEmail } from '../lib/mailer.js';
-import { brandForOrgId, brandForEvent, unitsOfOrg, emailBrand } from '../lib/brand.js';
+import { brandForEvent, unitsOfOrg, emailBrand } from '../lib/brand.js';
+import { descendantIds, chainUp, inheritedLetterhead } from '../lib/units.js';
 import { sheetShareLimiter, sheetPdfLimiter } from '../middleware/rateLimit.js';
 import { readSheetBuffer } from '../lib/readSheet.js';
 import { planImport, insertImport } from '../lib/attendanceImport.js';
@@ -54,6 +55,7 @@ function publicEvent(ev, count) {
     liveCode: ev.liveCode,
     meetingLink: ev.meetingLink,
     certificatesEnabled: ev.certificatesEnabled,
+    letterheadUnitId: ev.letterheadUnitId || null,
     kind: ev.kind,
     dutyStage: ev.dutyStage,
     authorisedBy: ev.authorisedBy,
@@ -180,6 +182,39 @@ adminRouter.get('/analytics', ah(async (req, res) => {
   });
 }));
 
+// Which letterheads this admin may put on a sheet: their own unit, the units above it, and (for a directorate or
+// division head) the units below it. Only those that actually have a logo in their chain are worth offering.
+async function letterheadChoices(user) {
+  const units = await unitsOfOrg(user.organisationId);
+  if (!user.departmentId) return { units, choices: [], defaultId: null };
+  const allowed = new Set([...descendantIds(units, user.departmentId), ...chainUp(units, user.departmentId).map((u) => u.id)]);
+  const choices = units.filter((u) => allowed.has(u.id) && u.active && inheritedLetterhead(units, u.id).logo);
+  // A unit can say its events start with its own letterhead; the nearest one on the way up decides.
+  const dflt = chainUp(units, user.departmentId).find((u) => u.brandByDefault && inheritedLetterhead(units, u.id).logo);
+  return { units, choices, defaultId: dflt ? dflt.id : null };
+}
+
+// What to store for the letterhead field: undefined (not asked, leave it), null (the organisation's own) or a unit id.
+async function pickLetterhead(user, raw) {
+  if (raw === undefined) return { value: undefined };
+  if (raw === null || raw === '' || raw === 'ORG') return { value: null };
+  const { choices } = await letterheadChoices(user);
+  if (!choices.some((u) => u.id === raw)) return { error: 'That letterhead is not available to you.' };
+  return { value: raw };
+}
+
+adminRouter.get('/letterheads', ah(async (req, res) => {
+  const { units, choices, defaultId } = await letterheadChoices(req.user);
+  res.json({
+    ok: true,
+    defaultId,
+    units: choices.map((u) => {
+      const logo = inheritedLetterhead(units, u.id).logo;
+      return { id: u.id, name: u.displayName || u.name, kind: u.kind, logoUrl: `/api/unit-logo/${logo.id}?v=${logo.logoVersion}` };
+    })
+  });
+}));
+
 adminRouter.post('/events', ah(async (req, res) => {
   const f = requireEventFields(req.body);
   const err = validateEventFields(f);
@@ -211,6 +246,10 @@ adminRouter.post('/events', ah(async (req, res) => {
   }
   const full = await eventLimitRefusal(req.user.organisationId);
   if (full) return res.status(409).json({ ok: false, error: 'PLAN_LIMIT', message: full });
+  // Not chosen on the form: the unit's own default decides (the organisation's letterhead if it set none).
+  let letter = await pickLetterhead(req.user, req.body.letterheadUnitId);
+  if (letter.error) return res.status(400).json({ ok: false, error: 'INVALID_LETTERHEAD', message: letter.error });
+  if (letter.value === undefined) letter = { value: (await letterheadChoices(req.user)).defaultId };
   if (startAt.getTime() < Date.now()) {
     return res.status(400).json({ ok: false, error: 'PAST_DATE', message: 'Event start can\'t be in the past.' });
   }
@@ -221,7 +260,7 @@ adminRouter.post('/events', ah(async (req, res) => {
       startAt, endAt, timezone: f.timezone,
       locationType: f.locationType, address: f.address, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, liveCode: kind !== 'DUTY_ROLL' && f.liveCode, liveSecret: kind !== 'DUTY_ROLL' && f.liveCode ? newSecret() : null, meetingLink: f.meetingLink, certificatesEnabled: kind === 'DUTY_ROLL' || !hasModule(req.user.organisation, 'CERTIFICATES') ? false : f.certificatesEnabled,
       kind, authorisedBy: authority.authorisedBy, authorityRef: authority.authorityRef,
-      county: req.user.county, ownerId: req.user.id, departmentId: req.user.departmentId, organisationId: req.user.organisationId,
+      county: req.user.county, ownerId: req.user.id, departmentId: req.user.departmentId, organisationId: req.user.organisationId, letterheadUnitId: letter.value,
       days: { create: days.map((d, i) => ({ position: i + 1, startAt: d.startAt, endAt: d.endAt, place: d.place })) }
     }
   });
@@ -559,6 +598,9 @@ adminRouter.put('/events/:id', ah(async (req, res) => {
     if (noPlace !== -1) return res.status(400).json({ ok: false, error: 'PLACE_REQUIRED', message: `Say where the team works on day ${noPlace + 1}.` });
   }
 
+  const letter = await pickLetterhead(req.user, req.body.letterheadUnitId);
+  if (letter.error) return res.status(400).json({ ok: false, error: 'INVALID_LETTERHEAD', message: letter.error });
+
   // Days are matched by position. A day that disappears from the schedule
   // is only dropped if nobody signed it and no sheet was sealed for it --
   // otherwise those signatures would be lost from the record.
@@ -605,7 +647,7 @@ adminRouter.put('/events/:id', ah(async (req, res) => {
     }
     return tx.event.update({
       where: { id: event.id },
-      data: { ...after, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, ...liveFields(event, f), certificatesEnabled: event.kind === 'DUTY_ROLL' ? false : f.certificatesEnabled, ...(authority || {}) }
+      data: { ...after, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, ...liveFields(event, f), certificatesEnabled: event.kind === 'DUTY_ROLL' ? false : f.certificatesEnabled, ...(authority || {}), ...(letter.value !== undefined ? { letterheadUnitId: letter.value } : {}) }
     });
   });
   await writeAudit({
