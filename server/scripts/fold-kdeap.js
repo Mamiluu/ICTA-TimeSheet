@@ -35,7 +35,7 @@ import fs from 'node:fs';
 import { prisma } from '../src/lib/prisma.js';
 import { writeAudit } from '../src/lib/audit.js';
 import { invalidateBrandCache } from '../src/lib/brand.js';
-import { KENYA_COUNTIES } from '../src/lib/counties.js';
+import { KENYA_COUNTIES } from '../src/lib/constants.js';
 
 function parseArgs(argv) {
   const flags = {};
@@ -141,7 +141,6 @@ async function main() {
     ...(retireU ? [prisma.user.update({ where: { id: retireU.id }, data: { status: 'DISABLED', disabledAt: new Date(), organisationId: target.id, departmentId: unit.id } })] : []),
     ...(handover.length ? [prisma.event.updateMany({ where: { id: { in: handover.map((e) => e.id) } }, data: { ownerId: countyU.id } })] : []),
     prisma.event.updateMany({ where: { organisationId: source.id, ownerId: countyU.id, county: { not: county } }, data: { county } }),
-    prisma.event.updateMany({ where: { id: { in: handover.map((e) => e.id) }, county: { not: county } }, data: { county } }),
     prisma.event.updateMany({ where: { organisationId: source.id }, data: { organisationId: target.id, departmentId: unit.id, letterheadUnitId: unit.id } }),
     prisma.session.deleteMany({ where: { userId: { in: users.map((u) => u.id) } } }),
     prisma.organisation.update({ where: { id: source.id }, data: { status: 'SUSPENDED' } })
