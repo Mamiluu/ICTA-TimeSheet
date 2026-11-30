@@ -23,6 +23,7 @@ import { ORDERED, cleanPrice, cleanBlurb } from '../lib/billing.js';
 import { invalidatePlanCache } from '../lib/orgPlan.js';
 import { baseUrlFor, platformHost, invalidateHostCache } from '../lib/tenantHost.js';
 import { cleanDomain, isPlatformHost, checkPointsAt } from '../lib/domains.js';
+import { foldOverview, planFold, applyFold, undoFold, recentFolds } from '../lib/foldOrg.js';
 
 // The platform owner's console. It answers "who is using the platform and is it
 // healthy": organisations, counts, activity. Deliberately nothing here returns an
@@ -52,6 +53,7 @@ ownerRouter.get('/organisations', ah(async (req, res) => {
   ]);
 
   const by = (rows, id, pick) => (rows.find((r) => r.organisationId === id) ? pick(rows.find((r) => r.organisationId === id)) : null);
+  const folds = await recentFolds(orgs.map((o) => o.id));
   res.json({
     ok: true,
     platformHost: platformHost(),
@@ -83,7 +85,8 @@ ownerRouter.get('/organisations', ah(async (req, res) => {
         events: by(events, o.id, (r) => r._count._all) || 0,
         attendance: by(attendance, o.id, (r) => Number(r.n)) || 0,
         lastActivityAt: by(activity, o.id, (r) => r._max.createdAt),
-        lastLoginAt: by(logins, o.id, (r) => r._max.lastLoginAt)
+        lastLoginAt: by(logins, o.id, (r) => r._max.lastLoginAt),
+        fold: folds.get(o.id) || null
       };
     })
   });
@@ -424,6 +427,38 @@ ownerRouter.post('/organisations/:id/activation-link', ah(async (req, res) => {
 
 // Whether the platform itself is well: the database answers, emails are getting out, the
 // audit anchor ran, and which database migration is the latest.
+// ---- Folding an organisation into a unit of another ---------------------------------------------------
+// Shows account emails, roles and counts only: no attendee name, phone, signature or event content.
+
+ownerRouter.get('/organisations/:id/fold', ah(async (req, res) => {
+  const overview = await foldOverview(req.params.id, req.query.target ? String(req.query.target) : null);
+  if (!overview) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  res.json({ ok: true, ...overview });
+}));
+
+function foldInput(req) {
+  const b = req.body || {};
+  const dict = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  return { sourceId: req.params.id, targetId: String(b.targetOrgId || ''), unitId: String(b.unitId || ''), assignments: dict(b.assignments), counties: dict(b.counties) };
+}
+
+// preview: true works out the plan and writes nothing; without it the move is made.
+ownerRouter.post('/organisations/:id/fold', ah(async (req, res) => {
+  if (req.body && req.body.preview) {
+    const checked = await planFold(foldInput(req));
+    return res.json({ ok: !checked.problems.length, problems: checked.problems, plan: checked.plan || null });
+  }
+  const done = await applyFold(foldInput(req), req.user, req);
+  if (done.problems) return res.status(400).json({ ok: false, error: 'CANNOT_FOLD', problems: done.problems, message: done.problems[0].message });
+  res.json({ ok: true, ...done });
+}));
+
+ownerRouter.post('/organisations/:id/fold/undo', ah(async (req, res) => {
+  const done = await undoFold(req.body && req.body.foldId, req.user, req);
+  if (done.problem) return res.status(400).json({ ok: false, error: 'CANNOT_UNDO', message: done.problem });
+  res.json({ ok: true });
+}));
+
 ownerRouter.get('/health', ah(async (req, res) => {
   const started = Date.now();
   await prisma.$queryRaw`SELECT 1`;
