@@ -39,6 +39,12 @@
   .adm-row.is-disabled .adm-avatar, .adm-row.is-paused .adm-avatar{ background:#f1f1f3; color:#9aa1af; }
   /* ---- Structure: directorates, divisions, programmes ---- */
   /* The structure reads as an outline: directorates and divisions are headings, programmes are the working cards. */
+  table.unit-table td:first-child{ overflow-wrap:anywhere; }
+  .unit-table tr.u-head td{ background:#f6f7fa; font-weight:700; border-bottom:1px solid var(--c-line-strong); }
+  .unit-table tr.u-quiet td{ color:var(--c-muted); }
+  .unit-table tr.u-head.u-quiet td{ font-weight:600; }
+  .u-eyebrow{ display:block; font-size:10px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--c-muted); margin-bottom:1px; }
+  .u-none{ margin-left:8px; font-size:11.5px; font-style:italic; color:#a0a6b4; }
   .org-tree{ margin-top:18px; }
   .hd{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:26px; padding:0 0 10px; border-bottom:2px solid var(--c-text); }
   .hd.sub{ margin-top:16px; border-bottom:1px solid var(--c-line-strong); padding-bottom:8px; }
@@ -302,7 +308,7 @@
         <div id="insightsWrap"><p class="empty">Loading…</p></div>
       </div>
       <div class="sheet wide" id="deptPanel" style="display:none;">
-        <h2 class="section">By department</h2>
+        <h2 class="section">Activity by programme</h2>
         <div id="deptWrap"></div>
       </div>
     </section>
@@ -644,13 +650,51 @@
     return '<div class="spark-title">Sign-ins, last 30 days</div><div class="sparkbar">' + bars + '</div><div class="sparkbar-caption"><span>' + escapeHtml(first) + '</span><span>' + escapeHtml(last) + '</span></div>';
   }
 
+  // Activity laid out like the organisation itself: a directorate or division shows the total of the programmes
+  // under it, and the programmes (which run the events) are the ranked rows with a bar and a share of the whole.
+  function unitActivityTable(rows, totalAttendance){
+    var byId = {}, kids = {}, roots = [];
+    rows.forEach(function(d){ byId[d.id] = d; });
+    rows.forEach(function(d){ if(d.parentId && byId[d.parentId]) (kids[d.parentId] = kids[d.parentId] || []).push(d); else roots.push(d); });
+    function isHead(d){ return d.kind === 'DIRECTORATE' || d.kind === 'DIVISION'; }
+    function roll(d){
+      d._ev = d.events; d._at = d.attendance;
+      (kids[d.id] || []).forEach(function(c){ roll(c); d._ev += c._ev; d._at += c._at; });
+    }
+    roots.forEach(roll);
+    var top = 1;
+    rows.forEach(function(d){ if(!isHead(d) && d.attendance > top) top = d.attendance; });
+    function order(a, b){ return b._at - a._at || a.name.localeCompare(b.name); }
+    var KIND = { DIRECTORATE: 'Directorate', DIVISION: 'Division', PROGRAMME: 'Programme', UNIT: 'Unit' };
+    var out = [];
+    function walk(list, depth){
+      list.slice().sort(order).forEach(function(d){
+        var share = totalAttendance ? Math.round((d._at / totalAttendance) * 100) : 0;
+        var pad = 'padding-left:' + (12 + depth * 20) + 'px';
+        if(isHead(d)){
+          out.push('<tr class="u-head' + (d._at ? '' : ' u-quiet') + '"><td style="' + pad + '"><span class="u-eyebrow">' + KIND[d.kind] + '</span>' + escapeHtml(d.name) + '</td>'
+            + '<td class="num">' + d._ev + '</td><td class="num">' + d._at + '</td><td class="num">' + (d._at ? share + '%' : '–') + '</td><td></td></tr>');
+        } else {
+          out.push('<tr class="' + (d.events ? '' : 'u-quiet') + '"><td style="' + pad + '">' + escapeHtml(d.name) + (d.active ? '' : ' <span class="pill disabled">Paused</span>') + (d.events ? '' : '<span class="u-none">no events yet</span>') + '</td>'
+            + '<td class="num">' + d.events + '</td><td class="num">' + d.attendance + '</td><td class="num">' + (d.attendance ? share + '%' : '–') + '</td>'
+            + '<td><div class="county-cell"><div class="county-bar"><span style="width:' + pct(d.attendance, top) + '%"></span></div></div></td></tr>');
+        }
+        walk(kids[d.id] || [], depth + 1);
+      });
+    }
+    walk(roots, 0);
+    return '<table class="county-table unit-table"><thead><tr><th>Directorate, division or programme</th><th class="num">Events</th><th class="num">Attendance</th><th class="num">Share</th><th style="width:26%"></th></tr></thead><tbody>'
+      + out.join('') + '</tbody></table>'
+      + '<p class="list-note">Directorates and divisions show the total of the programmes under them. Share is of all attendance in the organisation.</p>';
+  }
+
   function loadOverview(){
     return API.get('/api/platform/overview').then(function(r){
       if(r.status !== 200 || !r.data.ok){ insightsWrap.innerHTML = '<p class="empty">Could not load the overview.</p>'; return; }
       var t = r.data.totals;
       insightsWrap.innerHTML = '<div class="stat-grid">'
-        + '<div class="stat-tile"><div class="stat-label">Departments</div><div class="stat-value">' + t.activeDepartments + '</div>'
-          + '<div class="stat-sub">' + (t.departments - t.activeDepartments ? (t.departments - t.activeDepartments) + ' paused · ' : '') + t.departments + ' in total</div></div>'
+        + '<div class="stat-tile"><div class="stat-label">Programmes</div><div class="stat-value">' + t.programmes + '</div>'
+          + '<div class="stat-sub">in ' + t.directorates + (t.directorates === 1 ? ' directorate' : ' directorates') + ' · ' + t.divisions + (t.divisions === 1 ? ' division' : ' divisions') + '</div></div>'
         + '<div class="stat-tile"><div class="stat-label">Events</div><div class="stat-value">' + t.events + '</div></div>'
         + '<div class="stat-tile"><div class="stat-label">Attendance</div><div class="stat-value">' + t.attendance + '</div></div>'
         + '<div class="stat-tile"><div class="stat-label">Super admins</div><div class="stat-value">' + t.activeSuperAdmins + '</div>'
@@ -663,13 +707,7 @@
       var panel = document.getElementById('deptPanel');
       var wrap = document.getElementById('deptWrap');
       if(!r.data.byDepartment.length){ panel.style.display = 'none'; return; }
-      var max = Math.max.apply(null, r.data.byDepartment.map(function(d){ return d.attendance; }).concat([1]));
-      wrap.innerHTML = '<table class="county-table"><thead><tr><th>Department</th><th class="num">Events</th><th class="num">Attendance</th><th style="width:30%"></th></tr></thead><tbody>'
-        + r.data.byDepartment.map(function(d){
-            return '<tr><td>' + escapeHtml(d.name) + (d.active ? '' : ' <span class="pill disabled">Paused</span>') + '</td><td class="num">' + d.events + '</td><td class="num">' + d.attendance + '</td>'
-              + '<td><div class="county-cell"><div class="county-bar"><span style="width:' + pct(d.attendance, max) + '%"></span></div></div></td></tr>';
-          }).join('')
-        + '</tbody></table>';
+      wrap.innerHTML = unitActivityTable(r.data.byDepartment, t.attendance);
       panel.style.display = '';
     }).catch(function(){ insightsWrap.innerHTML = '<p class="empty">' + NET_ERR + '</p>'; });
   }

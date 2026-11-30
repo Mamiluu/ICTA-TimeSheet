@@ -82,7 +82,7 @@ platformRouter.get('/overview', ah(async (req, res) => {
   ]);
 
   const attendanceOf = new Map(perEvent.map((g) => [g.eventId, g._count._all]));
-  const rows = new Map(departments.map((d) => [d.id, { id: d.id, name: d.name, active: d.active, events: 0, attendance: 0 }]));
+  const rows = new Map(departments.map((d) => [d.id, { id: d.id, name: d.name, kind: d.kind, parentId: d.parentId, active: d.active, events: 0, attendance: 0 }]));
   for (const ev of events) {
     const row = rows.get(ev.departmentId);
     if (!row) continue;
@@ -96,6 +96,10 @@ platformRouter.get('/overview', ah(async (req, res) => {
     totals: {
       departments: departments.length,
       activeDepartments: departments.filter((d) => d.active).length,
+      directorates: departments.filter((d) => d.kind === 'DIRECTORATE').length,
+      divisions: departments.filter((d) => d.kind === 'DIVISION').length,
+      // The units that actually run events: programmes and plain units (not the directorates and divisions above them).
+      programmes: departments.filter((d) => d.kind !== 'DIRECTORATE' && d.kind !== 'DIVISION').length,
       events: events.length,
       attendance: [...attendanceOf.values()].reduce((a, b) => a + b, 0),
       superAdmins: n('SUPER_ADMIN'),
