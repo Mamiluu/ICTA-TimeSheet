@@ -20,7 +20,6 @@ import { brandFromOrg, emailBrand } from './brand.js';
 import { baseUrlFor } from './tenantHost.js';
 import { sendFoldNoticeEmail } from './mailer.js';
 import { logger } from './logger.js';
-
 // Emails each moved account, one by one, and reports who could not be reached. A failed email never undoes or
 // blocks the move: the owner is told which people to tell themselves. Accounts that never activated are skipped.
 async function notifyAll(orgRow, items) {
@@ -105,7 +104,6 @@ export async function planFold({ sourceId, targetId, unitId, assignments = {}, c
   if (target.status !== 'ACTIVE') fail(`${target.name} is suspended.`);
   if (!unit || unit.organisationId !== target.id) return { problems: [...problems, { message: `Choose the unit of ${target.name} it should become.` }] };
   if (!unit.active) fail(`${unit.name} is paused.`);
-
   const users = await prisma.user.findMany({ where: { organisationId: source.id }, orderBy: { createdAt: 'asc' } });
   const events = await prisma.event.findMany({ where: { organisationId: source.id }, select: { id: true, name: true, county: true, ownerId: true, letterheadUnitId: true, departmentId: true, deletedAt: true } });
 

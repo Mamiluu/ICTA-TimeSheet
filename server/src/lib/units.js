@@ -18,6 +18,10 @@ const MAY_HOLD = {
   UNIT: ['DIVISION', 'PROGRAMME', 'UNIT']
 };
 
+// In practice a directorate or division has no super admin and runs no events; the people and the events are in
+// the programmes beneath. Used only to decide what the Structure screen offers on each row, never to refuse anything.
+export const isHeading = (kind) => kind === 'DIRECTORATE' || kind === 'DIVISION';
+
 export function mayHold(parentKind, childKind) {
   return (MAY_HOLD[parentKind] || []).includes(childKind);
 }

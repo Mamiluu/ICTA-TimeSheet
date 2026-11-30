@@ -38,13 +38,40 @@
   .adm-row.is-pending .adm-avatar{ background:var(--c-warn-wash); color:var(--c-warn); }
   .adm-row.is-disabled .adm-avatar, .adm-row.is-paused .adm-avatar{ background:#f1f1f3; color:#9aa1af; }
   /* ---- Structure: directorates, divisions, programmes ---- */
-  .adm-row.depth-1{ margin-left:26px; } .adm-row.depth-2{ margin-left:52px; } .adm-row.depth-3{ margin-left:78px; }
-  .adm-row.depth-1, .adm-row.depth-2, .adm-row.depth-3{ border-left:3px solid var(--c-line-strong); }
-  .adm-row.k-DIRECTORATE{ background:linear-gradient(90deg, var(--c-soft, #f6f7fa), #fff 40%); }
+  /* The structure reads as an outline: directorates and divisions are headings, programmes are the working cards. */
+  .org-tree{ margin-top:18px; }
+  .hd{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:26px; padding:0 0 10px; border-bottom:2px solid var(--c-text); }
+  .hd.sub{ margin-top:16px; border-bottom:1px solid var(--c-line-strong); padding-bottom:8px; }
+  .hd-toggle{ flex:none; width:28px; height:28px; padding:0 !important; margin:0 !important; border:1px solid var(--c-line-strong); border-radius:8px; background:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+  .hd-toggle svg{ width:14px; height:14px; transition:transform .15s ease; }
+  .hd.collapsed .hd-toggle svg{ transform:rotate(-90deg); }
+  .hd-main{ flex:1 1 280px; min-width:0; }
+  .hd-eyebrow{ font-size:10.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--c-muted); }
+  .hd-title{ margin:1px 0 0; font-size:19px; line-height:1.25; letter-spacing:-.01em; font-weight:700; overflow-wrap:anywhere; }
+  .hd.sub .hd-title{ font-size:16px; }
+  .hd-roll{ display:flex; gap:6px; flex-wrap:wrap; }
+  .hd-roll span{ font-size:12px; padding:3px 10px; border-radius:999px; background:#eef0f4; color:#434a5a; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .hd-act{ display:flex; gap:8px; align-items:center; }
+  .hd-act button{ margin:0; }
+  .hd-act .ev-menu{ left:auto; right:0; }
+  .hd-empty{ margin:12px 0 0; font-size:13px; color:var(--c-muted); }
+  .pg{ display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 20px; align-items:center; margin-top:12px; padding:16px 18px; border:1px solid var(--c-line); border-radius:var(--r-md); background:#fff; transition:border-color .15s ease, box-shadow .15s ease; }
+  .pg:hover{ border-color:var(--c-line-strong); box-shadow:0 3px 12px rgba(20,24,34,.07); }
+  .pg.is-paused{ opacity:.7; }
+  .pg-who{ display:flex; align-items:center; gap:14px; min-width:0; }
+  .pg-crumb{ font-size:11.5px; color:var(--c-muted); margin-bottom:2px; overflow-wrap:anywhere; }
+  .pg-name{ font-size:16px; font-weight:700; line-height:1.25; overflow-wrap:anywhere; }
+  .pg-stats{ display:flex; gap:14px; flex-wrap:wrap; margin-top:6px; font-size:13px; color:var(--c-muted); }
+  .pg-stats b{ color:var(--c-text); font-variant-numeric:tabular-nums; }
+  .pg-lead{ margin-top:6px; font-size:12.5px; color:var(--c-muted); }
+  .pg-lead.none{ color:#a35b00; }
+  .pg-act{ display:flex; gap:8px; align-items:center; justify-content:flex-end; }
+  .pg-act button{ margin:0; }
+  .pg-act .ev-menu{ left:auto; right:0; }
+  .tree-note{ margin:22px 2px 0; font-size:13px; color:var(--c-muted); }
+  @media (max-width:760px){ .pg{ grid-template-columns:1fr; } .pg-act{ justify-content:flex-start; flex-wrap:wrap; } }
   .unit-thumb{ flex:none; width:64px; height:38px; border-radius:6px; border:1px solid var(--c-line); background:#fff center/contain no-repeat; }
   .unit-thumb.none{ display:flex; align-items:center; justify-content:center; font-size:10px; color:#9aa1af; border-style:dashed; background:#fafbfc; }
-  .kind-chip{ display:inline-block; font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; padding:2px 8px; border-radius:999px; background:#eef0f4; color:#434a5a; margin-right:8px; vertical-align:2px; }
-  .kind-chip.k-DIRECTORATE{ background:#1d2433; color:#fff; } .kind-chip.k-PROGRAMME{ background:#e3f4ea; color:#14683a; }
   /* The dialog is plain stacked blocks (no grid rows to squeeze) and scrolls as a whole when the screen is short. */
   dialog.unit-dlg{ border:0; border-radius:14px; padding:0; width:min(580px, calc(100vw - 24px)); max-height:92vh; overflow-y:auto; box-shadow:0 24px 70px rgba(15,20,35,.35); }
   dialog.unit-dlg::backdrop{ background:rgba(15,20,35,.5); }
@@ -761,61 +788,130 @@
     }).catch(function(){ btn.disabled = false; showUErr(NET_ERR); });
   });
 
-  function buildDeptRow(d){
-    var row = el('article', 'adm-row depth-' + Math.min(d._depth || 0, 3) + ' k-' + (d.kind || 'UNIT') + ' ' + (d.active ? 'is-active' : 'is-paused'));
-    var who = el('div', 'adm-who');
-    if(d.logoUrl){ var th = el('span', 'unit-thumb'); th.style.backgroundImage = 'url("' + d.logoUrl + '")'; th.title = 'Has its own logo'; who.appendChild(th); }
-    else who.appendChild(el('span', 'adm-avatar', d.name.charAt(0).toUpperCase()));
-    var text = el('div'); text.style.minWidth = '0';
-    var nm = el('div', 'adm-email', d.name); nm.title = d.name;
-    text.appendChild(nm);
-    var sub = el('div', 'adm-county');
-    sub.appendChild(el('span', 'kind-chip k-' + (d.kind || 'UNIT'), KIND_NAME[d.kind] || 'Unit'));
-    sub.appendChild(document.createTextNode(plural(d.events, 'event') + ' · ' + plural(d.countyAdmins, 'county admin') + (d.brandByDefault ? ' · own letterhead by default' : '') + (d.financeEmail ? ' · finance: ' + d.financeEmail : '')));
-    text.appendChild(sub);
-    who.appendChild(text);
-
-    var state = el('div', 'adm-state');
-    state.appendChild(el('span', 'pill ' + (d.active ? 'active' : 'disabled'), d.active ? 'Active' : 'Paused'));
-    state.appendChild(el('span', null, d.superAdmins ? plural(d.superAdmins, 'super admin') + ' (' + d.activeSuperAdmins + ' active)' : 'No super admin yet'));
-
-    var actions = el('div', 'adm-actions');
-    var addBtn = el('button', d.superAdmins ? null : 'primary', 'Add super admin'); addBtn.type = 'button';
-    addBtn.addEventListener('click', function(){ document.getElementById('newDept').value = d.id; showView('add'); });
-    actions.appendChild(addBtn);
-    var viewBtn = el('button', null, 'Audit trail'); viewBtn.type = 'button';
-    viewBtn.addEventListener('click', function(){ document.getElementById('auditDept').value = d.id; auditPage = 1; currentView = null; showView('audit'); });
-    actions.appendChild(viewBtn);
-    var delBtn = el('button', 'danger', 'Delete'); delBtn.type = 'button'; delBtn.title = 'Delete ' + d.name;
-    delBtn.addEventListener('click', function(){ deleteDept(d, delBtn); });
-    actions.appendChild(delBtn);
-
+  // ---- The structure as an outline: headings (directorates, divisions) and the programmes under them ----
+  var collapsed = {};
+  try { collapsed = JSON.parse(localStorage.getItem('structCollapsed') || '{}') || {}; } catch(e){ collapsed = {}; }
+  function saveCollapsed(){ try { localStorage.setItem('structCollapsed', JSON.stringify(collapsed)); } catch(e){} }
+  var CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  function isHeading(d){ return d.kind === 'DIRECTORATE' || d.kind === 'DIVISION'; }
+  function unitMap(){ var m = {}; deptCache.forEach(function(d){ m[d.id] = d; }); return m; }
+  function crumbOf(d, m){
+    var out = [], p = d.parentId && m[d.parentId];
+    while(p){ out.unshift(p.name); p = p.parentId && m[p.parentId]; }
+    return out.join(' › ');
+  }
+  // What sits beneath a heading, counted from the programmes in it.
+  function rollup(d){
+    var ids = descendants(d.id), r = { progs: 0, events: 0, admins: 0 };
+    deptCache.forEach(function(x){ if(ids[x.id] && x.id !== d.id && !isHeading(x)){ r.progs++; r.events += x.events; r.admins += x.countyAdmins; } });
+    return r;
+  }
+  function addUnder(d){
+    document.getElementById('newDeptParent').value = d.id;
+    document.getElementById('newDeptKind').value = d.kind === 'DIRECTORATE' ? 'DIVISION' : 'PROGRAMME';
+    var n = document.getElementById('newDeptName'); n.scrollIntoView({ behavior: 'smooth', block: 'center' }); n.focus();
+  }
+  function moreMenu(d){
     var more = el('details', 'ev-more');
     var sum = el('summary', null, 'More'); sum.setAttribute('aria-label', 'More actions for ' + d.name);
     more.appendChild(sum);
     var menu = el('div', 'ev-menu');
     menu.appendChild(menuItem('Letterhead, logo and place…', function(){ openUnitDlg(d); }));
-    menu.appendChild(menuItem('Add a unit under this', function(){ document.getElementById('newDeptParent').value = d.id; document.getElementById('newDeptKind').value = d.kind === 'DIRECTORATE' ? 'DIVISION' : 'PROGRAMME'; var n = document.getElementById('newDeptName'); n.scrollIntoView({ behavior: 'smooth', block: 'center' }); n.focus(); }));
+    if(!isHeading(d)){
+      menu.appendChild(menuItem(d.superAdmins ? 'Add another super admin' : 'Add super admin', function(){ document.getElementById('newDept').value = d.id; showView('add'); }));
+      menu.appendChild(menuItem(d.financeEmail ? 'Change finance email' : 'Set finance email', function(){ setFinanceEmail(d); }));
+    }
     menu.appendChild(menuItem('Rename', function(){ renameDept(d); }));
-    menu.appendChild(menuItem(d.financeEmail ? 'Change finance email' : 'Set finance email', function(){ setFinanceEmail(d); }));
-    menu.appendChild(menuItem(d.active ? 'Pause department' : 'Resume department', function(b){ setDeptActive(d, !d.active, b); }, d.active ? 'danger' : ''));
+    menu.appendChild(menuItem(d.active ? 'Pause' : 'Resume', function(b){ setDeptActive(d, !d.active, b); }, d.active ? 'danger' : ''));
+    menu.appendChild(menuItem('Delete…', function(b){ deleteDept(d, b); }, 'danger'));
     more.appendChild(menu);
-    actions.appendChild(more);
+    return more;
+  }
+  function indent(node, d){ node.style.marginLeft = Math.min(d._depth || 0, 4) * 16 + 'px'; }
 
-    row.appendChild(who); row.appendChild(state); row.appendChild(actions);
-    return row;
+  function buildHeading(d, m){
+    var sub = d.kind !== 'DIRECTORATE';
+    var shut = !!collapsed[d.id];
+    var h = el('div', 'hd' + (sub ? ' sub' : '') + (shut ? ' collapsed' : ''));
+    indent(h, d);
+    var tg = el('button', 'hd-toggle'); tg.type = 'button'; tg.innerHTML = CHEV;
+    tg.setAttribute('aria-expanded', shut ? 'false' : 'true'); tg.setAttribute('aria-label', (shut ? 'Show' : 'Hide') + ' what is under ' + d.name);
+    tg.addEventListener('click', function(){ collapsed[d.id] = !collapsed[d.id]; saveCollapsed(); renderDepts(); });
+    h.appendChild(tg);
+    var main = el('div', 'hd-main');
+    var crumb = sub ? crumbOf(d, m) : '';
+    main.appendChild(el('div', 'hd-eyebrow', (KIND_NAME[d.kind] || 'Unit') + (crumb ? ' · ' + crumb : '') + (d.active ? '' : ' · paused')));
+    main.appendChild(el('h3', 'hd-title', d.name));
+    h.appendChild(main);
+    var r = rollup(d), roll = el('div', 'hd-roll');
+    roll.appendChild(el('span', null, plural(r.progs, 'programme')));
+    roll.appendChild(el('span', null, plural(r.events, 'event')));
+    roll.appendChild(el('span', null, plural(r.admins, 'county admin')));
+    h.appendChild(roll);
+    var act = el('div', 'hd-act');
+    var add = el('button', null, d.kind === 'DIRECTORATE' ? '+ Division' : '+ Programme'); add.type = 'button';
+    add.addEventListener('click', function(){ addUnder(d); });
+    act.appendChild(add); act.appendChild(moreMenu(d));
+    h.appendChild(act);
+    return h;
+  }
+
+  function buildProgramme(d, m){
+    var card = el('article', 'pg ' + (d.active ? 'is-active' : 'is-paused'));
+    indent(card, d);
+    var who = el('div', 'pg-who');
+    if(d.logoUrl){ var th = el('span', 'unit-thumb'); th.style.backgroundImage = 'url("' + d.logoUrl + '")'; th.title = 'Has its own logo'; who.appendChild(th); }
+    else who.appendChild(el('span', 'adm-avatar', d.name.charAt(0).toUpperCase()));
+    var text = el('div'); text.style.minWidth = '0';
+    var crumb = crumbOf(d, m);
+    if(crumb) text.appendChild(el('div', 'pg-crumb', crumb));
+    text.appendChild(el('div', 'pg-name', d.name + (d.active ? '' : ' (paused)')));
+    var stats = el('div', 'pg-stats');
+    [[d.events, 'event'], [d.countyAdmins, 'county admin']].forEach(function(p){ var s = el('span'); s.appendChild(el('b', null, String(p[0]))); s.appendChild(document.createTextNode(' ' + (p[0] === 1 ? p[1] : p[1] + 's'))); stats.appendChild(s); });
+    if(d.brandByDefault) stats.appendChild(el('span', null, 'own letterhead by default'));
+    if(d.financeEmail) stats.appendChild(el('span', null, 'finance: ' + d.financeEmail));
+    text.appendChild(stats);
+    text.appendChild(el('div', 'pg-lead' + (d.superAdmins ? '' : ' none'), d.superAdmins ? plural(d.superAdmins, 'super admin') + ' (' + d.activeSuperAdmins + ' active)' : 'No super admin yet'));
+    who.appendChild(text);
+    card.appendChild(who);
+    var act = el('div', 'pg-act');
+    if(!d.superAdmins){
+      var add = el('button', 'primary', 'Add super admin'); add.type = 'button';
+      add.addEventListener('click', function(){ document.getElementById('newDept').value = d.id; showView('add'); });
+      act.appendChild(add);
+    }
+    var viewBtn = el('button', null, 'Audit trail'); viewBtn.type = 'button';
+    viewBtn.addEventListener('click', function(){ document.getElementById('auditDept').value = d.id; auditPage = 1; currentView = null; showView('audit'); });
+    act.appendChild(viewBtn);
+    act.appendChild(moreMenu(d));
+    card.appendChild(act);
+    return card;
   }
 
   function renderDepts(){
     var q = (deptSearch.value || '').trim().toLowerCase();
-    var shown = treeOrder(deptCache).filter(function(d){ return !q || d.name.toLowerCase().indexOf(q) !== -1; });
     deptList.textContent = '';
-    if(!deptCache.length){ deptList.appendChild(el('p', 'empty', 'No departments yet. Use “Add standard departments” or create one below.')); return; }
-    if(!shown.length){ deptList.appendChild(el('p', 'empty', 'No departments match.')); return; }
-    var list = el('div', 'adm-list');
-    shown.forEach(function(d){ list.appendChild(buildDeptRow(d)); });
-    deptList.appendChild(list);
-    deptList.appendChild(el('p', 'list-note', shown.length === deptCache.length ? plural(shown.length, 'department') : shown.length + ' of ' + deptCache.length + ' departments'));
+    if(!deptCache.length){ deptList.appendChild(el('p', 'empty', 'No structure yet. Use “Load ICT Authority structure”, or add a unit below.')); return; }
+    var m = unitMap(), ordered = treeOrder(deptCache), keep = null;
+    if(q){
+      keep = {};
+      ordered.forEach(function(d){ if(d.name.toLowerCase().indexOf(q) !== -1){ var c = d; while(c){ keep[c.id] = true; c = c.parentId && m[c.parentId]; } } });
+      if(!Object.keys(keep).length){ deptList.appendChild(el('p', 'empty', 'Nothing matches.')); return; }
+    }
+    function hiddenBy(d){ var p = d.parentId && m[d.parentId]; while(p){ if(collapsed[p.id]) return true; p = p.parentId && m[p.parentId]; } return false; }
+    var tree = el('div', 'org-tree'), kids = {};
+    deptCache.forEach(function(d){ if(d.parentId) kids[d.parentId] = true; });
+    ordered.forEach(function(d){
+      if(keep ? !keep[d.id] : hiddenBy(d)) return;
+      if(isHeading(d)){
+        tree.appendChild(buildHeading(d, m));
+        if(!kids[d.id] && !collapsed[d.id] && !keep){ var e = el('p', 'hd-empty', 'Nothing under this yet.'); indent(e, d); e.style.marginLeft = (Math.min(d._depth || 0, 4) * 16 + 40) + 'px'; tree.appendChild(e); }
+      } else tree.appendChild(buildProgramme(d, m));
+    });
+    deptList.appendChild(tree);
+    var n = { DIRECTORATE: 0, DIVISION: 0, other: 0 };
+    deptCache.forEach(function(d){ if(n[d.kind] !== undefined) n[d.kind]++; else n.other++; });
+    deptList.appendChild(el('p', 'tree-note', plural(n.DIRECTORATE, 'directorate') + ' · ' + plural(n.DIVISION, 'division') + ' · ' + plural(n.other, 'programme or unit', 'programmes and units') + '. Directorates and divisions group the programmes; super admins and events belong to the programmes.'));
   }
   deptSearch.addEventListener('input', renderDepts);
 

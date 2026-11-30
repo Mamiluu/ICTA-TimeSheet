@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { descendantIds, chainUp, wouldLoop, mayHold, applyUnitToBrand, ICTA_STRUCTURE } from '../src/lib/units.js';
+import { descendantIds, chainUp, wouldLoop, mayHold, isHeading, applyUnitToBrand, ICTA_STRUCTURE } from '../src/lib/units.js';
+
+test('directorates and divisions are headings; programmes and plain units do the work', () => {
+  assert.equal(isHeading('DIRECTORATE'), true);
+  assert.equal(isHeading('DIVISION'), true);
+  assert.equal(isHeading('PROGRAMME'), false);
+  assert.equal(isHeading('UNIT'), false);
+});
 
 const units = [
   { id: 'dir', parentId: null, kind: 'DIRECTORATE', displayName: 'Digital Infrastructure and Programmes' },
