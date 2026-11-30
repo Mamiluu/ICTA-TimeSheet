@@ -78,6 +78,10 @@ export async function collectSheet(event) {
 // ICT Authority's own file when the organisation is the default one and has uploaded nothing.
 export async function loadLogo(organisationId, brand) {
   try {
+    if (brand && brand.unitLogoId) {
+      const own = await prisma.departmentLogo.findUnique({ where: { departmentId: brand.unitLogoId }, select: { mime: true, data: true } });
+      if (own && /^image\/(png|jpe?g)$/i.test(own.mime)) return Buffer.from(own.data);
+    }
     const org = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { logo: { select: { mime: true, data: true } } } });
     if (org?.logo && /^image\/(png|jpe?g)$/i.test(org.logo.mime)) return Buffer.from(org.logo.data);
     if (brand && brand.logoUrl === '/assets/icta_logo_cropped.png') return fs.readFileSync(DEFAULT_LOGO_FILE);

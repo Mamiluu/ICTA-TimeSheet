@@ -6,6 +6,7 @@ import { BRANDING } from './branding.js';
 import { darken, wash } from './color.js';
 import { SEAL_CODE_PATTERN } from './seal.js';
 import { SHEET_DEFAULTS } from './brandInput.js';
+import { applyUnitToBrand } from './units.js';
 
 // The organisation whose look is used when a page does not say whose it is. Anything an
 // organisation has not filled in falls back to the platform defaults in lib/branding.js,
@@ -62,6 +63,27 @@ const cache = new Map();
 
 export function invalidateBrandCache() {
   cache.clear();
+  unitCache.clear();
+}
+
+// An organisation's units, read lightly (no logo bytes) and kept for a few seconds, for working out a letterhead.
+const unitCache = new Map();
+export async function unitsOfOrg(organisationId) {
+  const hit = unitCache.get(organisationId);
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.units;
+  const units = await prisma.department.findMany({
+    where: { organisationId },
+    select: { id: true, parentId: true, kind: true, name: true, shortName: true, displayName: true, address: true, phone: true, website: true, accentColor: true, logoMime: true, logoVersion: true, brandByDefault: true, active: true }
+  });
+  unitCache.set(organisationId, { at: Date.now(), units });
+  return units;
+}
+
+// The brand for an event: the organisation's own, unless the event was set to carry one of its units' letterhead.
+export async function brandForEvent(event) {
+  const base = await brandForOrgId(event.organisationId);
+  if (!event.letterheadUnitId) return base;
+  return applyUnitToBrand(base, await unitsOfOrg(event.organisationId), event.letterheadUnitId);
 }
 
 async function cached(key, load) {
@@ -93,8 +115,8 @@ export async function resolveBrand(req) {
   }
   if (q.event) {
     const key = String(q.event).slice(0, 100);
-    const ev = await prisma.event.findFirst({ where: { OR: [{ slug: key }, { id: key }], deletedAt: null }, select: { organisationId: true } });
-    if (ev) return brandForOrgId(ev.organisationId);
+    const ev = await prisma.event.findFirst({ where: { OR: [{ slug: key }, { id: key }], deletedAt: null }, select: { organisationId: true, letterheadUnitId: true } });
+    if (ev) return brandForEvent(ev);
   }
   if (q.code) {
     const code = String(q.code).toUpperCase();

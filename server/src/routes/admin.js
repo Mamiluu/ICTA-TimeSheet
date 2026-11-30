@@ -26,7 +26,7 @@ import { orgBaseUrl } from '../lib/tenantHost.js';
 import QRCode from 'qrcode';
 import { collectSheet, buildSheetPdf, sheetHead, loadLogo } from '../lib/sheetPdf.js';
 import { sendSheetEmail } from '../lib/mailer.js';
-import { brandForOrgId, emailBrand } from '../lib/brand.js';
+import { brandForOrgId, brandForEvent, unitsOfOrg, emailBrand } from '../lib/brand.js';
 import { sheetShareLimiter, sheetPdfLimiter } from '../middleware/rateLimit.js';
 import { readSheetBuffer } from '../lib/readSheet.js';
 import { planImport, insertImport } from '../lib/attendanceImport.js';
@@ -255,7 +255,7 @@ registerDutyRoutes(adminRouter, findOwnEvent);
 async function sheetPdfFor(req, event, includeContacts) {
   // brandForOrgId already returns the worked-out brand (name, address lines, phone, website, logo, sheet
   // layout), so it is used as it is, not passed through brandFromOrg again.
-  const [sheet, brand, base] = await Promise.all([collectSheet(event), brandForOrgId(event.organisationId), orgBaseUrl(event.organisationId)]);
+  const [sheet, brand, base] = await Promise.all([collectSheet(event), brandForEvent(event), orgBaseUrl(event.organisationId)]);
   const logo = await loadLogo(event.organisationId, brand);
   const head = sheetHead(event, brand, {
     logo,

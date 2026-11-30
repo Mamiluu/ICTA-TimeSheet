@@ -17,7 +17,7 @@ import { randomToken, hashToken } from '../lib/tokens.js';
 import { writeAudit, verifyChain } from '../lib/audit.js';
 import { sendAttendanceConfirmationEmail } from '../lib/mailer.js';
 import { logger } from '../lib/logger.js';
-import { resolveBrand, DEFAULT_ORG_SLUG, monogramSvg, brandFromOrg, brandForOrgId, emailBrand } from '../lib/brand.js';
+import { resolveBrand, DEFAULT_ORG_SLUG, monogramSvg, brandFromOrg, brandForOrgId, brandForEvent, emailBrand } from '../lib/brand.js';
 import { dayIsOpen, dayOpensAt, dayClosesAt, ensureFirstDay, pickSigningDay, anchorDayFor } from '../lib/days.js';
 import { geoStatusFor } from '../lib/geo.js';
 import { liveCheck, makeProof, shortCodeIsValid, LIVE_REFUSAL } from '../lib/liveCode.js';
@@ -38,7 +38,7 @@ import { newSealCode, SEAL_CODE_PATTERN, buildDaySnapshot, buildEventSnapshot, s
 // multi-day event so the receipt says which day was recorded.
 function sendConfirmationIfEmailed(row, event, day, dayCount, recordedAt) {
   if (!row.email || !isValidEmailShape(row.email)) return;
-  Promise.all([brandForOrgId(event.organisationId), orgBaseUrl(event.organisationId)])
+  Promise.all([brandForEvent(event), orgBaseUrl(event.organisationId)])
     .then(([brand, base]) =>
       sendAttendanceConfirmationEmail(
         row.email,
@@ -270,6 +270,16 @@ publicRouter.get('/org-logo/:slug', ah(async (req, res) => {
   res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
   res.set('Cache-Control', 'public, max-age=3600');
   res.send(monogramSvg(brandFromOrg(org).orgName, org.accentColor));
+}));
+
+// A unit's own logo (a division or programme). Public by nature, like the organisation's.
+publicRouter.get('/unit-logo/:id', ah(async (req, res) => {
+  const logo = await prisma.departmentLogo.findUnique({ where: { departmentId: String(req.params.id || '').slice(0, 64) } });
+  if (!logo) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Content-Type', logo.mime);
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.send(Buffer.from(logo.data));
 }));
 
 publicRouter.get('/events/:slug', ah(async (req, res) => {
