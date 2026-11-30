@@ -535,7 +535,7 @@
     var body = el('tbody');
     ov.accounts.forEach(function(a){
       var tr = el('tr'); tr.setAttribute('data-id', a.id);
-      var c1 = el('td'); c1.appendChild(el('div', 'fold-em', a.email)); c1.appendChild(el('div', 'fold-was', (ROLE_WAS[a.role] || a.role) + (a.status === 'DISABLED' ? ' · disabled' : a.status === 'PENDING' ? ' · not activated' : '') + ' · ' + plural(a.events, 'event')));
+      var c1 = el('td'); c1.appendChild(el('div', 'fold-em', a.email)); c1.appendChild(el('div', 'fold-was', (ROLE_WAS[a.role] || a.role) + (a.county ? ' · ' + a.county : '') + (a.status === 'DISABLED' ? ' · disabled' : a.status === 'PENDING' ? ' · not activated' : '') + ' · ' + plural(a.events, 'event')));
       var c2 = el('td'); var sel = el('select');
       Object.keys(FOLD_ROLE).forEach(function(k){ var op = el('option', null, FOLD_ROLE[k]); op.value = k; sel.appendChild(op); });
       sel.value = ov.defaults[a.id] || 'RETIRE'; if(a.status === 'DISABLED') sel.disabled = true;
