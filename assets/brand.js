@@ -15,7 +15,14 @@
   var qs = new URLSearchParams(location.search);
   var ctx = [];
   ['org', 'event', 'code'].forEach(function(k){ if(qs.get(k)) ctx.push(k + '=' + encodeURIComponent(qs.get(k))); });
-  var cacheKey = 'brand:v1:' + (ctx.join('&') || 'session');
+  // Who is signed in, as their organisation's public short address, set by the server at log in. Keeping the
+  // remembered look per organisation stops one account on a shared browser from opening in another's logo.
+  function cookieValue(name){
+    var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  var orgSlug = /^[a-z0-9-]{1,60}$/.test(cookieValue('icta_org')) ? cookieValue('icta_org') : '';
+  var cacheKey = 'brand:v2:' + (ctx.join('&') || ('session' + (orgSlug ? ':' + orgSlug : '')));
   var brand = null;
 
   function validHex(c){ return /^#[0-9a-f]{6}$/i.test(c || ''); }
@@ -66,6 +73,25 @@
     nodes.forEach(function(n){ n.nodeValue = swapName(n.nodeValue); });
   }
 
+  // The loading screen's markup is written with the platform's own mark and name, which belong to nobody's
+  // organisation. They stay hidden (see .brand-wait in theme.css) until the organisation's own are in place.
+  // Returns false while the loading screen has not been read from the page yet.
+  function paintPreloader(b){
+    var pl = document.querySelector('.preloader-logo'), po = document.querySelector('.preloader-org');
+    if(!pl || !po) return false;
+    // A picture keeps showing its old image while a new one downloads, so the previous mark would sit
+    // beside the new name. Hide it until the organisation's own logo has arrived.
+    if(b.logoUrl && pl.id !== 'preloaderLogo' && pl.getAttribute('src') !== b.logoUrl){
+      pl.style.visibility = 'hidden';
+      var show = function(){ pl.style.visibility = ''; };
+      pl.onload = show; pl.onerror = show;
+      setTimeout(show, 4000);
+      pl.setAttribute('src', b.logoUrl);
+    }
+    po.textContent = b.orgName || '';
+    return true;
+  }
+
   function apply(b){
     if(!b || !b.orgName) return;
     brand = b;
@@ -73,19 +99,7 @@
     if(b.logoUrl){
       Array.prototype.forEach.call(document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]'), function(l){ l.setAttribute('href', b.logoUrl); });
     }
-    // The loading screen starts as plain Daymark and takes the organisation's name and logo
-    // as soon as they are known, so nobody sees another organisation's mark while a page opens.
-    var pl = document.querySelector('.preloader-logo'), po = document.querySelector('.preloader-org');
-    // A picture keeps showing its old image while a new one downloads, so the previous mark would sit
-    // beside the new name. Hide it until the organisation's own logo has arrived.
-    if(pl && b.logoUrl && pl.id !== 'preloaderLogo' && pl.getAttribute('src') !== b.logoUrl){
-      pl.style.visibility = 'hidden';
-      var show = function(){ pl.style.visibility = ''; };
-      pl.onload = show; pl.onerror = show;
-      setTimeout(show, 4000);
-      pl.setAttribute('src', b.logoUrl);
-    }
-    if(po) po.textContent = b.orgName;
+    paintPreloader(b);
     if(b.orgName !== DEFAULT_NAME && document.title.indexOf(DEFAULT_NAME) !== -1) document.title = swapName(document.title);
     if(document.body) walk(document.body);
     window.ORG_BRAND = b;
@@ -106,10 +120,24 @@
   if(cached){ brand = cached; setColours(cached); }
 
   // Until the organisation is known, the loading screen shows only its ring, never a name or a logo
-  // that might be somebody else's. It is released when the answer arrives, or after a few seconds.
+  // that might be somebody else's. It is released when the answer arrives (or, if the look cannot be fetched at
+  // all, the platform's own mark is the honest default). There is no timer: a server that is slow to wake up
+  // must not make the loading screen fall back to another brand's logo.
   var root = document.documentElement;
   function release(){ root.classList.remove('brand-wait'); }
-  if(!cached){ root.classList.add('brand-wait'); setTimeout(release, 3500); }
+  root.classList.add('brand-wait');
+
+  // The moment the loading screen exists in the page (before it is first drawn, and long before the rest of
+  // the page has loaded) it is given what this browser already knows: the remembered look of this
+  // organisation, or at least its logo, which the server serves from the short address in the cookie.
+  var early = cached || (orgSlug ? { logoUrl: '/api/org-logo/' + orgSlug, orgName: '' } : null);
+  if(early && window.MutationObserver){
+    var seen = new MutationObserver(function(){
+      if(paintPreloader(early)){ release(); seen.disconnect(); }
+    });
+    seen.observe(document, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', function(){ seen.disconnect(); });
+  }
 
   function start(){
     if(cached) apply(cached);

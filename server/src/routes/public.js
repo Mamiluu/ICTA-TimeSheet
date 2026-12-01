@@ -17,6 +17,7 @@ import { randomToken, hashToken } from '../lib/tokens.js';
 import { writeAudit, verifyChain } from '../lib/audit.js';
 import { sendAttendanceConfirmationEmail } from '../lib/mailer.js';
 import { logger } from '../lib/logger.js';
+import { setOrgCookie, ORG_COOKIE_NAME } from '../lib/session.js';
 import { resolveBrand, DEFAULT_ORG_SLUG, monogramSvg, brandFromOrg, brandForEvent, emailBrand } from '../lib/brand.js';
 import { dayIsOpen, dayOpensAt, dayClosesAt, ensureFirstDay, pickSigningDay, anchorDayFor } from '../lib/days.js';
 import { geoStatusFor } from '../lib/geo.js';
@@ -249,6 +250,8 @@ function canManageEvent(user, event) {
 // anyone at the venue to read.
 publicRouter.get('/branding', ah(async (req, res) => {
   res.set('Cache-Control', 'no-cache');
+  // A session that began before the loading screen learned to read the organisation cookie gets it here.
+  if (req.user && req.user.organisation && req.cookies[ORG_COOKIE_NAME] !== req.user.organisation.slug) setOrgCookie(res, req.user.organisation.slug);
   // viaHost: the person arrived on an organisation's own web address, so its look is the right one
   // for the log in page. Anywhere else the platform's own name belongs there.
   res.json({ ok: true, viaHost: Boolean(req.hostOrg), ...(await resolveBrand(req)) });

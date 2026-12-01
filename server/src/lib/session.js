@@ -22,6 +22,15 @@ const cookieOptions = {
   path: '/'
 };
 
+// The signed-in person's organisation, as its public short address, in a cookie the loading screen can read
+// before anything else has loaded. It lets the page show the right organisation's logo from the first paint
+// instead of the platform's own mark. Not a secret (the address is public) and not used for any access decision.
+const ORG_COOKIE = 'icta_org';
+export function setOrgCookie(res, slug) {
+  res.cookie(ORG_COOKIE, slug, { httpOnly: false, secure: isProd, sameSite: 'lax', maxAge: SESSION_TTL_MS, path: '/' });
+}
+export const ORG_COOKIE_NAME = ORG_COOKIE;
+
 export async function createSession(res, userId, req) {
   const id = randomSessionId();
   await prisma.session.create({
@@ -34,6 +43,9 @@ export async function createSession(res, userId, req) {
     }
   });
   res.cookie(SESSION_COOKIE_NAME, id, cookieOptions);
+  const who = await prisma.user.findUnique({ where: { id: userId }, select: { organisation: { select: { slug: true } } } });
+  if (who && who.organisation) setOrgCookie(res, who.organisation.slug);
+  else res.clearCookie(ORG_COOKIE, { path: '/' });
   return id;
 }
 
@@ -43,6 +55,7 @@ export async function destroySession(req, res) {
     await prisma.session.deleteMany({ where: { id } });
   }
   res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+  res.clearCookie(ORG_COOKIE, { path: '/' });
 }
 
 // Revokes every session belonging to a user -- used when disabling an admin
