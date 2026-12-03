@@ -1962,7 +1962,12 @@
       menu.appendChild(menuItem('Kiosk link', function(){
         if(navigator.clipboard) navigator.clipboard.writeText(kioskUrl);
       }));
-      menu.appendChild(menuItem('Import attendees', function(){ openImportModal(ev); }));
+      if(!ev.liveCode) menu.appendChild(menuItem('Print QR poster', function(){
+        var when = '';
+        try{ when = clientFormatEventWhen(ev.startAt, ev.endAt, ev.timezone); }catch(e){}
+        window.open('qr-poster?event=' + encodeURIComponent(ev.id) + '&name=' + encodeURIComponent(ev.name) + '&when=' + encodeURIComponent(when) + '&where=' + encodeURIComponent(ev.address || '') + '&url=' + encodeURIComponent(url), '_blank');
+      }));
+      menu.appendChild(menuItem('Import attendees',function(){ openImportModal(ev); }));
       menu.appendChild(menuItem('Share sheet', function(){ openShareModal(ev); }));
       menu.appendChild(menuItem('Export CSV', function(b){ exportEventCsv(ev, b); }));
       menu.appendChild(menuItem('Print sheet', function(b){ printEventSheet(ev, b); }));

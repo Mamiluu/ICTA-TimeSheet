@@ -474,8 +474,11 @@ adminRouter.get('/events/:id/qr', ah(async (req, res) => {
   // A payment sheet has its own signing page; everything else uses the attendance page.
   const page = event.kind === 'DUTY_ROLL' ? 'duty-sign' : 'attend';
   const url = `${await orgBaseUrl(event.organisationId)}/${page}?event=${encodeURIComponent(event.slug)}`;
-  const png = await QRCode.toBuffer(url, { width: 180, margin: 1 });
+  // The screen thumbnail is 180px; a printed poster asks for more so the code stays sharp when enlarged.
+  const size = Math.min(2000, Math.max(180, parseInt(req.query.size, 10) || 180));
+  const png = await QRCode.toBuffer(url, { width: size, margin: size > 180 ? 4 : 1, errorCorrectionLevel: 'M' });
   res.set('Content-Type', 'image/png');
+  if (req.query.download === '1') res.set('Content-Disposition', `attachment; filename="${event.slug}-qr.png"`);
   res.set('Cache-Control', 'private, max-age=3600');
   res.send(png);
 }));

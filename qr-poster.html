@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<!--
+  Copyright (c) 2026 Asya Hafidh <msanifuasiya@gmail.com>. All Rights Reserved.
+  Proprietary and confidential. See LICENSE in the repository root.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="only light"><meta name="darkreader-lock">
+<title>QR poster</title>
+<script src="assets/brand.js"></script>
+<link rel="icon" href="assets/icta_logo_cropped.png">
+<style>
+  :root{ --ink:#1b1a18; --muted:#6a655b; --rule:#d9d2c3; --accent:#c8102e; --page:#ebe7de; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--page); color:var(--ink); font-family:"Trebuchet MS", Tahoma, Verdana, Arial, sans-serif; }
+  .toolbar{ max-width:210mm; margin:0 auto; padding:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .toolbar .spacer{ flex:1; }
+  .toolbar button, .toolbar a{ font:inherit; font-size:13px; font-weight:600; border:0; border-radius:8px; padding:9px 16px; cursor:pointer; text-decoration:none; color:#fff; background:var(--accent); }
+  .toolbar .quiet{ background:transparent; color:var(--ink); border:1px solid var(--rule); }
+  .toolbar .hint{ font-size:12.5px; color:var(--muted); flex-basis:100%; }
+  .sheet{ width:210mm; min-height:297mm; margin:0 auto 24px; background:#fff; padding:16mm 16mm 12mm; display:flex; flex-direction:column; align-items:center; text-align:center; box-shadow:0 2px 18px rgba(0,0,0,.12); }
+  .sheet .logo{ height:22mm; max-width:90mm; object-fit:contain; margin-bottom:6mm; }
+  .sheet .org{ font-size:13pt; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+  .sheet h1{ margin:8mm 0 2mm; font-size:30pt; line-height:1.12; }
+  .sheet .when, .sheet .where{ font-size:15pt; color:var(--muted); margin:1mm 0; }
+  .qrwrap{ margin:10mm 0 6mm; padding:6mm; border:2.2mm solid var(--ink); border-radius:6mm; }
+  .qrwrap img{ display:block; width:112mm; height:112mm; image-rendering:pixelated; }
+  .scan{ font-size:26pt; font-weight:800; margin:2mm 0; }
+  .scan span{ color:var(--accent); }
+  .steps{ font-size:14pt; color:var(--muted); margin:0; }
+  .url{ margin-top:auto; padding-top:8mm; font-size:11pt; color:var(--muted); word-break:break-all; }
+  @page{ size:A4; margin:0; }
+  @media print{
+    body{ background:#fff; }
+    .toolbar{ display:none; }
+    .sheet{ box-shadow:none; margin:0; width:auto; min-height:0; height:297mm; }
+    * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <button type="button" id="printBtn">Print poster</button>
+  <a id="pngBtn" class="quiet" href="#" download>Download QR image (PNG)</a>
+  <span class="spacer"></span>
+  <a class="quiet" href="admin#events">Back to events</a>
+  <span class="hint">Printing: choose A4, scale 100%. To save a file, pick "Save as PDF" as the printer, then insert that into Word if you need it there.</span>
+</div>
+
+<main class="sheet" id="sheet">
+  <img class="logo" id="orgLogoImg" src="assets/icta_logo_cropped.png" alt="">
+  <div class="org" id="orgName">ICT Authority</div>
+  <h1 id="evName"></h1>
+  <div class="when" id="evWhen"></div>
+  <div class="where" id="evWhere"></div>
+  <div class="qrwrap"><img id="qr" alt="QR code to sign the attendance sheet"></div>
+  <div class="scan">Scan to <span>sign in</span></div>
+  <p class="steps">Point your phone camera at the code, then fill in your details.</p>
+  <div class="url" id="evUrl"></div>
+</main>
+
+<script>
+(function(){
+  var qs = new URLSearchParams(location.search);
+  var id = qs.get('event');
+  if(!id){ document.getElementById('evName').textContent = 'No event chosen'; return; }
+  var q = document.getElementById('qr');
+  var src = '/api/admin/events/' + encodeURIComponent(id) + '/qr?size=1200';
+  q.src = src;
+  document.getElementById('pngBtn').href = src + '&download=1';
+  document.getElementById('printBtn').addEventListener('click', function(){ window.print(); });
+  // The name, time, place and link are passed from the events list, which already has them.
+  document.getElementById('evName').textContent = qs.get('name') || '';
+  document.getElementById('evWhen').textContent = qs.get('when') || '';
+  document.getElementById('evWhere').textContent = qs.get('where') || '';
+  document.getElementById('evUrl').textContent = qs.get('url') || '';
+  document.title = 'QR poster - ' + (qs.get('name') || 'event');
+})();
+</script>
+</body>
+</html>
