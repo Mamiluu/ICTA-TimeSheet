@@ -77,6 +77,17 @@
   .dp-day.dp-selected:hover{ background:var(--accent); filter:brightness(1.1); }
   .dp-day:disabled{ color:#ddd; cursor:not-allowed; }
   .dp-day:disabled:hover{ background:none; }
+  .dp-day.dp-back{ color:#9a5b00; background:repeating-linear-gradient(135deg,#fff6e5,#fff6e5 4px,#fdecc8 4px,#fdecc8 8px); }
+  .dp-day.dp-back:hover{ background:#fde3a8; }
+  .backdate{ margin:4px 0 16px; padding:14px 16px; border:1px solid #f0d49a; border-left:4px solid #d98a00; border-radius:10px; background:#fffaf0; }
+  .backdate[hidden]{ display:none; }
+  .backdate-head{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; margin:0 0 4px; font-weight:700; color:#7a4a00; }
+  .backdate-head small{ font-weight:600; color:#9a5b00; background:#fdecc8; padding:2px 8px; border-radius:99px; }
+  .backdate p{ margin:0 0 10px; font-size:.9rem; color:#5c4a24; }
+  .backdate-why{ display:flex; gap:6px; flex-wrap:wrap; margin:0 0 8px; }
+  .backdate-why button{ border:1px solid #e6c785; background:#fff; color:#7a4a00; border-radius:99px; padding:4px 11px; font:inherit; font-size:.82rem; cursor:pointer; }
+  .backdate-why button:hover{ background:#fdecc8; }
+  .backdate input{ width:100%; box-sizing:border-box; }
 
   .dp-quick{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; padding-top:10px; border-top:1px solid #eee; }
   .dp-quick button{ font-size:10.5px; padding:5px 9px; border-radius:999px; border:1px solid #ddd; background:#fafafa; color:#444; }
@@ -462,6 +473,18 @@
           <input type="time" id="newEndTime" value="17:00">
         </div>
       </div>
+    </div>
+
+    <!-- Shown only when an edit moves the start back to a day that has already begun. -->
+    <div id="backdateBox" class="backdate" hidden>
+      <p class="backdate-head">Back-dating this event <small id="backdateSpan"></small></p>
+      <p id="backdateText"></p>
+      <div class="backdate-why" id="backdateWhy">
+        <button type="button">It was created late</button>
+        <button type="button">The date was entered wrongly</button>
+        <button type="button">The event started earlier than planned</button>
+      </div>
+      <input type="text" id="backdateReason" maxlength="300" placeholder="Why is the start being moved back? (kept in the activity log)" autocomplete="off">
     </div>
 
     <!-- Appears only when the end date is after the start date. Each
@@ -891,7 +914,8 @@
     return startDay + ', ' + startTime + ' – ' + endDay + ', ' + endTime + ' ' + tz;
   }
 
-  function createDatePicker(displayInput, hiddenInput){
+  function createDatePicker(displayInput, hiddenInput, backDays){
+    var allowBack = backDays || function(){ return 0; };
     var wrap = displayInput.parentNode;
     var panel = document.createElement('div');
     panel.className = 'dp-panel';
@@ -925,6 +949,9 @@
         // (edited before this restriction existed), shown via dp-selected
         // above rather than by re-enabling the day cell.
         var isPast = cellDate.getTime() < todayTime;
+        // Editing an event may go back a short way (it was set up late), marked so it is not done by accident.
+        var back = allowBack();
+        if(isPast && back && cellDate.getTime() >= todayTime - back * 86400000){ isPast = false; cls += ' dp-back'; }
         daysHtml += '<button type="button" class="' + cls + '" data-y="' + y + '" data-m="' + m + '" data-d="' + d + '"' + (isPast ? ' disabled' : '') + '>' + d + '</button>';
       }
       panel.innerHTML =
@@ -1028,8 +1055,11 @@
     lastCreatedEventSlug = null;
   }
 
-  createDatePicker(newStartDateDisplay, newStartDate);
-  createDatePicker(newEndDateDisplay, newEndDate);
+  // How many days back an edit may start (an event created late). Creating a new event never goes back.
+  var BACKDATE_MAX_DAYS = 14;
+  function backDaysNow(){ return editingEventId ? BACKDATE_MAX_DAYS : 0; }
+  createDatePicker(newStartDateDisplay, newStartDate, backDaysNow);
+  createDatePicker(newEndDateDisplay, newEndDate, backDaysNow);
 
   // A plain one-day event should still take one click: picking a start
   // date auto-fills the end date to match (times already default to
@@ -1465,8 +1495,32 @@
     el.addEventListener('change', function(){ refreshSchedule(); refreshCreateBtnState(); });
   });
 
+  // Editing an event so it starts earlier than it did, on a day that has already begun: a back-dated start.
+  var originalStartMs = null;
+  var backdateBox = document.getElementById('backdateBox'), backdateReason = document.getElementById('backdateReason');
+  function startMovedBack(){
+    if(!editingEventId || originalStartMs === null || !newStartDate.value || !newStartTime.value) return false;
+    var sp = parseIso(newStartDate.value), st = newStartTime.value.split(':');
+    var ms = Date.parse(zonedTimeToUtcIso(sp.y, sp.m, sp.d, +st[0], +st[1], newTimezone.value));
+    return ms < Date.now() && ms < originalStartMs;
+  }
+  function syncBackdate(){
+    var on = startMovedBack();
+    backdateBox.hidden = !on;
+    if(!on) return;
+    var sp = parseIso(newStartDate.value), t = todayParts();
+    var days = Math.round((new Date(t.y, t.m, t.d) - new Date(sp.y, sp.m, sp.d)) / 86400000);
+    document.getElementById('backdateSpan').textContent = days <= 0 ? 'earlier today' : days + (days === 1 ? ' day' : ' days') + ' before today';
+    document.getElementById('backdateText').textContent = 'The event will start on ' + formatDisplayParts(sp.y, sp.m, sp.d) + '. People can sign for that day straight away, and the change is kept in the activity log with your reason.';
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#backdateWhy button'), function(b){
+    b.addEventListener('click', function(){ backdateReason.value = b.textContent; refreshCreateBtnState(); });
+  });
+  backdateReason.addEventListener('input', function(){ refreshCreateBtnState(); });
+
   function newEventFieldsComplete(){
-    var base = !!(newName.value.trim() && newStartDate.value.trim() && newStartTime.value && newEndDate.value.trim() && newEndTime.value && newTimezone.value);
+    if(startMovedBack() && backdateReason.value.trim().length < 5) return false;
+    var base =!!(newName.value.trim() && newStartDate.value.trim() && newStartTime.value && newEndDate.value.trim() && newEndTime.value && newTimezone.value);
     if(!base) return false;
     if(usingDaily() && buildDaysPayload().error) return false;
     if(eventKind === 'DUTY_ROLL'){
@@ -1479,6 +1533,7 @@
     return newLocType === 'PHYSICAL' ? !!newAddress.value.trim() : !!newMeetingLink.value.trim();
   }
   function refreshCreateBtnState(){
+    syncBackdate();
     createBtn.disabled = !newEventFieldsComplete();
   }
   ['dutyAuthBy', 'dutyAuthRef'].forEach(function(id){ document.getElementById(id).addEventListener('input', refreshCreateBtnState); });
@@ -1596,6 +1651,7 @@
 
   function resetForm(){
     editingEventId = null;
+    originalStartMs = null; backdateReason.value = ''; backdateBox.hidden = true;
     formTitle.textContent = 'Create a new event';
     createBtn.textContent = 'Create event';
     cancelEditBtn.style.display = 'none';
@@ -1630,6 +1686,7 @@
   // name/date/location.
   function beginEditEvent(ev){
     editingEventId = ev.id;
+    originalStartMs = Date.parse(ev.startAt); backdateReason.value = '';
     formTitle.textContent = 'Edit event';
     createBtn.textContent = 'Save changes';
     cancelEditBtn.style.display = '';
@@ -1673,6 +1730,7 @@
     dayPlaces = (ev.days || []).map(function(d){ return d.place || ''; });
     setKind(ev.kind === 'DUTY_ROLL' ? 'DUTY_ROLL' : 'ATTENDANCE');
     formTitle.textContent = ev.kind === 'DUTY_ROLL' ? 'Edit payment sheet' : 'Edit event';
+    refreshCreateBtnState();
     showView('new');
   }
 
@@ -1705,6 +1763,7 @@
       meetingLink: newLocType === 'VIRTUAL' ? newMeetingLink.value.trim() : '',
       certificatesEnabled: document.getElementById('newCertificates').checked
     };
+    if(startMovedBack()) payload.backdateReason = backdateReason.value.trim();
     if(!document.getElementById('letterheadField').style.display) payload.letterheadUnitId = document.getElementById('newLetterhead').value || null;
     if(eventKind === 'DUTY_ROLL'){
       payload.kind = 'DUTY_ROLL';

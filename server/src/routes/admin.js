@@ -116,6 +116,9 @@ export function requireEventFields(body) {
   return { name, description, startAt, endAt, timezone, locationType, address, latitude, longitude, meetingLink, certificatesEnabled, geoCheck, geoRadiusM, liveCode, requestedGeo: body.geoCheck === true, missing };
 }
 
+// How far back an edit may move an event's start (an event that was set up late).
+const BACKDATE_MAX_DAYS = 14;
+
 export function validateEventFields(f) {
   if (f.missing.length) {
     return { ok: false, error: 'MISSING_FIELDS', message: `Please fill in ${f.missing.join(', ')}.` };
@@ -620,6 +623,27 @@ adminRouter.put('/events/:id', ah(async (req, res) => {
     });
   }
 
+  // Moving the start back to a day that has already begun (an event set up late). Allowed for a short way back,
+  // with a reason, and never in a way that slides a day that already has signatures onto another date.
+  const backdated = sched.startAt.getTime() < event.startAt.getTime() && sched.startAt.getTime() < Date.now();
+  let backdateReason = null;
+  if (backdated) {
+    if (sched.startAt.getTime() < Date.now() - BACKDATE_MAX_DAYS * 86400000) {
+      return res.status(400).json({ ok: false, error: 'BACKDATE_TOO_FAR', message: `The start can only be moved back up to ${BACKDATE_MAX_DAYS} days.` });
+    }
+    backdateReason = String(req.body.backdateReason || '').trim().slice(0, 300);
+    if (backdateReason.length < 5) {
+      return res.status(400).json({ ok: false, error: 'BACKDATE_REASON', message: 'Say why the start is being moved back.' });
+    }
+    const moved = existingDays.filter((d) => {
+      const next = sched.days[d.position - 1];
+      return d._count.signatures > 0 && (!next || Math.abs(next.startAt.getTime() - d.startAt.getTime()) > 12 * 3600000);
+    });
+    if (moved.length) {
+      return res.status(409).json({ ok: false, error: 'DAYS_HAVE_SIGNATURES', message: `Day ${moved.map((d) => d.position).join(', ')} already has signatures, so moving the start back would shift them onto another date.` });
+    }
+  }
+
   const before = {
     name: event.name, description: event.description, startAt: event.startAt, endAt: event.endAt,
     timezone: event.timezone, locationType: event.locationType, address: event.address, meetingLink: event.meetingLink
@@ -655,7 +679,7 @@ adminRouter.put('/events/:id', ah(async (req, res) => {
     action: 'EVENT_UPDATE',
     targetType: 'Event',
     targetId: event.id,
-    metadata: { before, after },
+    metadata: { before, after, ...(backdated ? { backdated: true, backdateReason } : {}) },
     req
   });
 
