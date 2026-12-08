@@ -32,6 +32,7 @@ import { sheetShareLimiter, sheetPdfLimiter } from '../middleware/rateLimit.js';
 import { readSheetBuffer } from '../lib/readSheet.js';
 import { planImport, insertImport } from '../lib/attendanceImport.js';
 import { planInvitees, insertInvitees } from '../lib/invitees.js';
+import { cleanOptional } from '../lib/requiredFields.js';
 import { newSecret } from '../lib/liveCode.js';
 import { livePayload, screenRefusal, screenStatus, newPairCode, showPairCode, cleanLabel, PAIR_TTL_MS, MAX_SCREENS_PER_EVENT } from '../lib/liveScreen.js';
 
@@ -55,6 +56,7 @@ function publicEvent(ev, count) {
     geoRadiusM: ev.geoRadiusM,
     liveCode: ev.liveCode,
     invitedOnly: Boolean(ev.invitedOnly),
+    optionalFields: ev.optionalFields || [],
     meetingLink: ev.meetingLink,
     certificatesEnabled: ev.certificatesEnabled,
     letterheadUnitId: ev.letterheadUnitId || null,
@@ -263,7 +265,7 @@ adminRouter.post('/events', ah(async (req, res) => {
     data: {
       slug: eventSlugId(f.name), name: f.name, description: f.description,
       startAt, endAt, timezone: f.timezone,
-      locationType: f.locationType, address: f.address, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, liveCode: kind !== 'DUTY_ROLL' && f.liveCode, liveSecret: kind !== 'DUTY_ROLL' && f.liveCode ? newSecret() : null, invitedOnly: kind !== 'DUTY_ROLL' && req.body.invitedOnly === true, meetingLink: f.meetingLink, certificatesEnabled: kind === 'DUTY_ROLL' || !hasModule(req.user.organisation, 'CERTIFICATES') ? false : f.certificatesEnabled,
+      locationType: f.locationType, address: f.address, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, liveCode: kind !== 'DUTY_ROLL' && f.liveCode, liveSecret: kind !== 'DUTY_ROLL' && f.liveCode ? newSecret() : null, invitedOnly: kind !== 'DUTY_ROLL' && req.body.invitedOnly === true, optionalFields: kind === 'DUTY_ROLL' ? [] : cleanOptional(req.body.optionalFields, req.body.invitedOnly === true), meetingLink: f.meetingLink, certificatesEnabled: kind === 'DUTY_ROLL' || !hasModule(req.user.organisation, 'CERTIFICATES') ? false : f.certificatesEnabled,
       kind, authorisedBy: authority.authorisedBy, authorityRef: authority.authorityRef,
       county: req.user.county, ownerId: req.user.id, departmentId: req.user.departmentId, organisationId: req.user.organisationId, letterheadUnitId: letter.value,
       days: { create: days.map((d, i) => ({ position: i + 1, startAt: d.startAt, endAt: d.endAt, place: d.place })) }
@@ -448,6 +450,15 @@ adminRouter.post('/events/:id/import', ah(async (req, res) => {
   res.json({ ok: true, added, skipped: plan.skipped.length, failed });
 }));
 
+// On an edit, what the organiser chose about who may sign and which details are optional. A field the
+// request leaves out keeps its current value; phone stops being optional the moment the event is invited only.
+function detailRules(event, body) {
+  if (event.kind === 'DUTY_ROLL') return {};
+  const invitedOnly = typeof body.invitedOnly === 'boolean' ? body.invitedOnly : Boolean(event.invitedOnly);
+  const optionalFields = cleanOptional(Array.isArray(body.optionalFields) ? body.optionalFields : event.optionalFields, invitedOnly);
+  return { invitedOnly, optionalFields };
+}
+
 // The invited list: the people the organiser expects, who is signed and who is not yet. When the event is
 // "invited only" a signature is accepted only from a phone number on this list (see public.js).
 adminRouter.get('/events/:id/invitees', ah(async (req, res) => {
@@ -494,6 +505,21 @@ adminRouter.post('/events/:id/invitees', ah(async (req, res) => {
   res.json({ ok: true, added, skipped: plan.skipped.length, failed });
 }));
 
+// Switch "only invited people can sign" on or off without re-saving the whole event. Turning it on takes phone
+// off the optional list, since the number is how a person is matched.
+adminRouter.patch('/events/:id/invite-rule', ah(async (req, res) => {
+  const event = await findOwnEvent(req);
+  if (!event) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  if (event.kind === 'DUTY_ROLL') return res.status(400).json({ ok: false, error: 'NOT_ATTENDANCE', message: 'A payment sheet already has its own list of payees.' });
+  if (typeof req.body.invitedOnly !== 'boolean') return res.status(400).json({ ok: false, error: 'BAD_REQUEST' });
+  if (req.body.invitedOnly && !(await prisma.eventInvitee.count({ where: { eventId: event.id } }))) {
+    return res.status(409).json({ ok: false, error: 'NO_LIST', message: 'Add the people you expect first, otherwise nobody would be able to sign.' });
+  }
+  const rules = detailRules(event, { invitedOnly: req.body.invitedOnly });
+  await prisma.event.update({ where: { id: event.id }, data: rules });
+  await writeAudit({ actorId: req.user.id, action: 'EVENT_INVITE_RULE', targetType: 'Event', targetId: event.id, metadata: { invitedOnly: rules.invitedOnly }, req });
+  res.json({ ok: true, ...rules });
+}));
 adminRouter.delete('/events/:id/invitees/:inviteeId', ah(async (req, res) => {
   const event = await findOwnEvent(req);
   if (!event) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
@@ -731,7 +757,7 @@ adminRouter.put('/events/:id', ah(async (req, res) => {
     }
     return tx.event.update({
       where: { id: event.id },
-      data: { ...after, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, ...liveFields(event, f), ...(event.kind !== 'DUTY_ROLL' && typeof req.body.invitedOnly === 'boolean' ? { invitedOnly: req.body.invitedOnly } : {}), certificatesEnabled: event.kind === 'DUTY_ROLL' ? false : f.certificatesEnabled, ...(authority || {}), ...(letter.value !== undefined ? { letterheadUnitId: letter.value } : {}) }
+      data: { ...after, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, ...liveFields(event, f), ...detailRules(event, req.body), certificatesEnabled: event.kind === 'DUTY_ROLL' ? false : f.certificatesEnabled, ...(authority || {}), ...(letter.value !== undefined ? { letterheadUnitId: letter.value } : {}) }
     });
   });
   await writeAudit({

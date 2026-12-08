@@ -154,6 +154,14 @@
   .geo-row label{ margin:0; font-weight:600; }
   .geo-row select{ width:auto; margin:0; }
   .geo-note{ font-size:12px; color:#6a7080; margin:8px 0 0; }
+  .det-title{ margin:0 0 2px; font-weight:700; font-size:13.5px; }
+  .det-sub{ margin:0 0 8px; font-size:12px; color:#6a7080; }
+  .det-row{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:6px 0; border-top:1px solid var(--c-line, #e3e6ec); font-size:13.5px; }
+  .det-row .loctype-toggle{ margin:0; }
+  .det-row .loctype-toggle button{ padding:5px 12px; font-size:12.5px; }
+  .det-row .loctype-toggle button:disabled{ opacity:.45; cursor:not-allowed; }
+  .det-fixed{ color:#6a7080; font-size:12.5px; }
+  .det-list{ border-top:1px solid var(--c-line, #e3e6ec); margin-top:6px; padding-top:10px; }
   .geo-note.warn{ color:#8a5a00; font-weight:600; }
   /* Physical/Virtual segmented toggle -- two mutually-exclusive buttons
      rather than a checkbox/select, since only one location type ever
@@ -559,6 +567,19 @@
       <label class="geo-toggle live-toggle"><input type="checkbox" id="newLiveCode"> <span id="liveLabel">Use a live code at the venue</span> <em>(stops shared links)</em></label>
       <p class="geo-note live-note" id="liveNote" hidden></p>
     </div>
+    <div class="geo-box" id="detailsCard">
+      <p class="det-title">What people fill in</p>
+      <p class="det-sub">Some people would rather not share a phone number on a sheet others can read. Choose what you really need.</p>
+      <div class="det-row"><span>Full name</span><span class="det-fixed">Always needed</span></div>
+      <div class="det-row"><span>Phone number</span><div class="loctype-toggle" data-detail="phone"><button type="button" data-v="req" class="active">Required</button><button type="button" data-v="opt">Optional</button></div></div>
+      <div class="det-row"><span>Email address</span><div class="loctype-toggle" data-detail="email"><button type="button" data-v="req" class="active">Required</button><button type="button" data-v="opt">Optional</button></div></div>
+      <div class="det-row"><span>Organisation</span><div class="loctype-toggle" data-detail="org"><button type="button" data-v="req" class="active">Required</button><button type="button" data-v="opt">Optional</button></div></div>
+      <div class="det-row"><span>Signature</span><span class="det-fixed">Always needed</span></div>
+      <div class="det-list">
+        <label class="geo-toggle"><input type="checkbox" id="newInvitedOnly"> <span>Only people on my invited list can sign</span> <em>(you add the list after saving)</em></label>
+      </div>
+      <p class="geo-note" id="detailsNote" hidden></p>
+    </div>
     <label class="venue-save">
       <input type="checkbox" id="saveAsVenueTemplate">
       Save this location for next time
@@ -749,6 +770,30 @@
       <button type="button" id="imBack" style="display:none;">Choose another file</button>
       <button type="button" class="primary" id="imGo" style="display:none;">Add people</button>
       <button type="button" id="imClose">Close</button>
+    </div>
+  </div>
+</div>
+<div class="rm-backdrop" id="inviteModal" role="dialog" aria-modal="true" aria-labelledby="ivTitle">
+  <div class="rm-card im-card">
+    <h3 id="ivTitle">Invited list</h3>
+    <p class="rm-help" id="ivHelp">The people you expect. When "only invited people can sign" is on, a phone number that is not on this list is turned away, so nobody can sign with a made-up or borrowed number.</p>
+    <p class="im-sum" id="ivCounts"></p>
+    <label class="geo-toggle iv-rule"><input type="checkbox" id="ivRule"> <span>Only invited people can sign this event</span></label>
+    <div id="ivPick">
+      <label class="im-drop" id="ivDrop">
+        <input type="file" id="ivFile" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+        <strong>Add people from an Excel or CSV file</strong>
+        or drop it here
+      </label>
+      <p class="im-cols">Headings in the first row: <b>Full name</b> and <b>Phone number</b> are needed; <b>Email address</b> and <b>Organisation</b> are optional.</p>
+    </div>
+    <div id="ivReview" style="display:none;"></div>
+    <div class="im-table-wrap" id="ivListWrap"></div>
+    <p class="error" id="ivError" style="display:none;"></p>
+    <div class="rm-actions">
+      <button type="button" id="ivBack" style="display:none;">Choose another file</button>
+      <button type="button" class="primary" id="ivGo" style="display:none;">Add to list</button>
+      <button type="button" id="ivClose">Close</button>
     </div>
   </div>
 </div>
@@ -1118,6 +1163,45 @@
   var geoCheckBox = document.getElementById('newGeoCheck');
   var liveBox = document.getElementById('newLiveCode');
   var liveNote = document.getElementById('liveNote');
+
+  // What people must fill in. Everything is required unless the organiser relaxes it here.
+  var invitedBox = document.getElementById('newInvitedOnly');
+  var detailsNote = document.getElementById('detailsNote');
+  var detailToggles = Array.prototype.slice.call(document.querySelectorAll('#detailsCard .loctype-toggle'));
+  function optionalFieldsNow(){
+    return detailToggles.filter(function(t){ return t.querySelector('button.active').getAttribute('data-v') === 'opt'; })
+      .map(function(t){ return t.getAttribute('data-detail'); });
+  }
+  function setOptionalFields(list){
+    detailToggles.forEach(function(t){
+      var on = (list || []).indexOf(t.getAttribute('data-detail')) !== -1;
+      Array.prototype.forEach.call(t.querySelectorAll('button'), function(b){ b.classList.toggle('active', (b.getAttribute('data-v') === 'opt') === on); });
+    });
+    syncDetails();
+  }
+  function syncDetails(){
+    var phoneT = detailToggles.filter(function(t){ return t.getAttribute('data-detail') === 'phone'; })[0];
+    // A phone number is how a person is matched to the list, so it cannot be waived on an invited-only event.
+    if(invitedBox.checked){
+      Array.prototype.forEach.call(phoneT.querySelectorAll('button'), function(b){ b.classList.toggle('active', b.getAttribute('data-v') === 'req'); });
+    }
+    Array.prototype.forEach.call(phoneT.querySelectorAll('button'), function(b){ b.disabled = invitedBox.checked; });
+    var opt = optionalFieldsNow(), msg = '';
+    if(invitedBox.checked) msg = 'Phone stays required: it is how each person is matched to your list. Add the list from the event\u2019s More menu once it is saved.';
+    else if(opt.indexOf('phone') !== -1 && opt.indexOf('email') !== -1) msg = 'People will have to give at least a phone number or an email address, so you can reach them.';
+    else if(opt.indexOf('phone') !== -1) msg = 'People can sign without a phone number. They are still told apart by name and email.';
+    detailsNote.textContent = msg; detailsNote.hidden = !msg;
+  }
+  detailToggles.forEach(function(t){
+    Array.prototype.forEach.call(t.querySelectorAll('button'), function(b){
+      b.addEventListener('click', function(){
+        if(b.disabled) return;
+        Array.prototype.forEach.call(t.querySelectorAll('button'), function(x){ x.classList.toggle('active', x === b); });
+        syncDetails();
+      });
+    });
+  });
+  invitedBox.addEventListener('change', syncDetails);
   var geoPanel = document.getElementById('geoPanel');
   var geoRadius = document.getElementById('newGeoRadius');
   var geoNote = document.getElementById('geoNote');
@@ -1551,6 +1635,7 @@
     document.getElementById('dutyBox').style.display = duty ? '' : 'none';
     document.getElementById('newCertificates').closest('label').style.display = duty || !certificatesModule ? 'none' : '';
     document.getElementById('liveCard').style.display = duty ? 'none' : '';
+    document.getElementById('detailsCard').style.display = duty ? 'none' : '';
     if(!editingEventId){
       formTitle.textContent = duty ? 'Create a payment sheet' : 'Create a new event';
       createBtn.textContent = duty ? 'Create payment sheet' : 'Create event';
@@ -1666,6 +1751,7 @@
     newLatitude.value = ''; newLongitude.value = '';
     geoCheckBox.checked = false; geoRadius.value = '300'; clearPin(); syncGeoPanel();
     liveBox.checked = false; syncLiveNote();
+    invitedBox.checked = false; setOptionalFields([]);
     venueTemplateSelect.value = '';
     deleteVenueTemplateBtn.style.display = 'none';
     saveAsVenueTemplate.checked = false;
@@ -1724,6 +1810,7 @@
     newLongitude.value = (ev.locationType === 'PHYSICAL' && ev.longitude != null) ? ev.longitude : '';
     geoCheckBox.checked = !!ev.geoCheck; geoRadius.value = String(ev.geoRadiusM || 300); syncGeoPanel();
     liveBox.checked = !!ev.liveCode; syncLiveNote();
+    invitedBox.checked = !!ev.invitedOnly; setOptionalFields(ev.optionalFields || []);
     createError.style.display = 'none';
     document.getElementById('dutyAuthBy').value = ev.authorisedBy || '';
     document.getElementById('dutyAuthRef').value = ev.authorityRef || '';
@@ -1761,7 +1848,9 @@
       geoRadiusM: Number(geoRadius.value),
       liveCode: liveBox.checked,
       meetingLink: newLocType === 'VIRTUAL' ? newMeetingLink.value.trim() : '',
-      certificatesEnabled: document.getElementById('newCertificates').checked
+      certificatesEnabled: document.getElementById('newCertificates').checked,
+      invitedOnly: eventKind !== 'DUTY_ROLL' && invitedBox.checked,
+      optionalFields: eventKind === 'DUTY_ROLL' ? [] : optionalFieldsNow()
     };
     if(startMovedBack()) payload.backdateReason = backdateReason.value.trim();
     if(!document.getElementById('letterheadField').style.display) payload.letterheadUnitId = document.getElementById('newLetterhead').value || null;
@@ -1929,6 +2018,9 @@
     if(ev.liveCode){
       var lp = document.createElement('span'); lp.className = 'pill days'; lp.textContent = 'Live code'; pills.appendChild(lp);
     }
+    if(ev.invitedOnly){
+      var ip = document.createElement('span'); ip.className = 'pill days'; ip.textContent = 'Invited only'; pills.appendChild(ip);
+    }
     if(ev.days && ev.days.length > 1){
       var dp = document.createElement('span'); dp.className = 'pill days'; dp.textContent = ev.days.length + ' days'; pills.appendChild(dp);
     }
@@ -1967,6 +2059,7 @@
         try{ when = clientFormatEventWhen(ev.startAt, ev.endAt, ev.timezone); }catch(e){}
         window.open('qr-poster?event=' + encodeURIComponent(ev.id) + '&name=' + encodeURIComponent(ev.name) + '&when=' + encodeURIComponent(when) + '&where=' + encodeURIComponent(ev.address || '') + '&url=' + encodeURIComponent(url), '_blank');
       }));
+      menu.appendChild(menuItem(ev.invitedOnly ? 'Invited list (on)' : 'Invited list', function(){ openInviteModal(ev); }));
       menu.appendChild(menuItem('Import attendees',function(){ openImportModal(ev); }));
       menu.appendChild(menuItem('Share sheet', function(){ openShareModal(ev); }));
       menu.appendChild(menuItem('Export CSV', function(b){ exportEventCsv(ev, b); }));
@@ -2307,6 +2400,108 @@
       if(!r.data.ok){ scFail(r.data.message || 'Could not stop the screens.'); return; }
       scFail(''); scLoad(); loadAudit();
     });
+  });
+
+  // --- Invited list: who is expected, who has signed, and the switch that lets only them sign ---
+  var ivBackdrop = document.getElementById('inviteModal');
+  var ivPick = document.getElementById('ivPick'), ivReview = document.getElementById('ivReview'), ivListWrap = document.getElementById('ivListWrap');
+  var ivFile = document.getElementById('ivFile'), ivDrop = document.getElementById('ivDrop');
+  var ivGo = document.getElementById('ivGo'), ivBack = document.getElementById('ivBack'), ivError = document.getElementById('ivError');
+  var ivRule = document.getElementById('ivRule'), ivCounts = document.getElementById('ivCounts');
+  var ivEvent = null, ivPayload = null;
+  function ivMk(tag, cls, text){ var n = document.createElement(tag); if(cls) n.className = cls; if(text != null) n.textContent = text; return n; }
+  function ivFail(msg){ ivError.textContent = msg || ''; ivError.style.display = msg ? '' : 'none'; }
+  function ivApi(path){ return '/api/admin/events/' + encodeURIComponent(ivEvent.id) + path; }
+  function ivReset(){
+    ivPayload = null; ivFile.value = '';
+    ivPick.style.display = ''; ivReview.style.display = 'none'; ivReview.textContent = '';
+    ivGo.style.display = 'none'; ivBack.style.display = 'none'; ivGo.disabled = false; ivFail('');
+  }
+  function ivClose(){ ivBackdrop.classList.remove('open'); ivEvent = null; ivPayload = null; }
+  function openInviteModal(ev){
+    ivEvent = ev; ivReset(); ivListWrap.textContent = ''; ivCounts.textContent = 'Loading…';
+    document.getElementById('ivTitle').textContent = 'Invited list · ' + ev.name;
+    ivBackdrop.classList.add('open'); ivLoad();
+  }
+  function ivLoad(){
+    API.get(ivApi('/invitees')).then(function(r){
+      if(!r.data.ok){ ivFail(r.data.message || 'Could not load the list.'); return; }
+      var c = r.data.counts;
+      ivRule.checked = !!r.data.invitedOnly; ivEvent.invitedOnly = !!r.data.invitedOnly;
+      ivCounts.textContent = c.invited
+        ? c.invited + ' invited · ' + c.signed + ' signed · ' + (c.invited - c.signed) + ' still to come' + (c.uninvited ? ' · ' + c.uninvited + ' signed who were not on the list' : '')
+        : 'Nobody on the list yet.';
+      ivListWrap.textContent = '';
+      if(!r.data.invitees.length) return;
+      var t = ivMk('table'), th = ivMk('thead'), hr = ivMk('tr');
+      ['Name', 'Phone', 'Signed', ''].forEach(function(h){ hr.appendChild(ivMk('th', '', h)); });
+      th.appendChild(hr); t.appendChild(th);
+      var tb = ivMk('tbody');
+      r.data.invitees.forEach(function(p){
+        var tr = ivMk('tr');
+        tr.appendChild(ivMk('td', '', p.name + (p.organisation ? ' · ' + p.organisation : '')));
+        tr.appendChild(ivMk('td', '', p.phone));
+        var st = ivMk('td', '', p.signed ? 'Signed' : 'Not yet'); st.style.color = p.signed ? '#14683a' : '#8a5a00'; st.style.fontWeight = '600'; tr.appendChild(st);
+        var rm = ivMk('td'); var b = ivMk('button', '', 'Remove'); b.type = 'button'; b.style.cssText = 'font-size:12px;padding:3px 9px;';
+        b.addEventListener('click', function(){
+          if(!window.confirm('Take ' + p.name + ' off the list?')) return;
+          API.del(ivApi('/invitees/' + encodeURIComponent(p.id))).then(function(x){ if(!x.data.ok){ ivFail(x.data.message || 'Could not remove them.'); return; } ivFail(''); ivLoad(); });
+        });
+        rm.appendChild(b); tr.appendChild(rm); tb.appendChild(tr);
+      });
+      t.appendChild(tb); ivListWrap.appendChild(t);
+    });
+  }
+  ivRule.addEventListener('change', function(){
+    var want = ivRule.checked; ivFail('');
+    API.patch(ivApi('/invite-rule'), { invitedOnly: want }).then(function(r){
+      if(!r.data.ok){ ivRule.checked = !want; ivFail(r.data.message || 'Could not change that.'); return; }
+      loadEvents();
+    });
+  });
+  document.getElementById('ivClose').addEventListener('click', ivClose);
+  ivBack.addEventListener('click', ivReset);
+  ivBackdrop.addEventListener('click', function(e){ if(e.target === ivBackdrop) ivClose(); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && ivBackdrop.classList.contains('open')) ivClose(); });
+  ['dragover', 'dragenter'].forEach(function(t){ ivDrop.addEventListener(t, function(e){ e.preventDefault(); ivDrop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function(t){ ivDrop.addEventListener(t, function(e){ e.preventDefault(); ivDrop.classList.remove('over'); }); });
+  ivDrop.addEventListener('drop', function(e){ if(e.dataTransfer && e.dataTransfer.files[0]) ivHandle(e.dataTransfer.files[0]); });
+  ivFile.addEventListener('change', function(){ if(ivFile.files[0]) ivHandle(ivFile.files[0]); });
+  function ivHandle(file){
+    ivFail('');
+    if(!/\.(xlsx|csv)$/i.test(file.name)){ ivFail('Choose an Excel (.xlsx) or CSV file. An older .xls file: open it in Excel and save it as .xlsx first.'); return; }
+    if(file.size > 1000000){ ivFail('That file is over 1 MB. Split it in two.'); return; }
+    var fr = new FileReader();
+    fr.onerror = function(){ ivFail('Could not read that file.'); };
+    fr.onload = function(){
+      ivPayload = { fileName: file.name, data: String(fr.result).split(',')[1] || '' };
+      ivReview.style.display = ''; ivReview.textContent = 'Reading the file…'; ivPick.style.display = 'none';
+      API.post(ivApi('/invitees'), ivPayload).then(function(r){
+        if(!r.data.ok){ ivReset(); ivFail(r.data.message || 'Could not read that file.'); return; }
+        var p = r.data.preview, n = p.toAdd.length;
+        ivReview.textContent = '';
+        var sum = ivMk('p', 'im-sum');
+        if(n){ sum.appendChild(ivMk('b', '', String(n))); sum.appendChild(document.createTextNode(' ' + (n === 1 ? 'person' : 'people') + ' will be added to the list.')); }
+        else sum.textContent = 'Nobody new to add from this file.';
+        ivReview.appendChild(sum);
+        if(p.skipped.length){
+          var box = ivMk('div', 'im-skip'); box.appendChild(ivMk('b', '', 'Left out (' + p.skipped.length + ')'));
+          var u = ivMk('ul'); p.skipped.forEach(function(x){ u.appendChild(ivMk('li', '', 'Row ' + x.rowNum + (x.name ? ' (' + x.name + ')' : '') + ': ' + x.why)); });
+          box.appendChild(u); ivReview.appendChild(box);
+        }
+        ivBack.style.display = ''; ivBack.textContent = n ? 'Choose another file' : 'Try another file';
+        if(n){ ivGo.style.display = ''; ivGo.textContent = 'Add ' + n + (n === 1 ? ' person' : ' people'); }
+      }).catch(function(){ ivReset(); ivFail('Network error — could not reach the backend.'); });
+    };
+    fr.readAsDataURL(file);
+  }
+  ivGo.addEventListener('click', function(){
+    if(!ivEvent || !ivPayload) return;
+    ivGo.disabled = true; ivFail('');
+    API.post(ivApi('/invitees'), { fileName: ivPayload.fileName, data: ivPayload.data, apply: true }).then(function(r){
+      if(!r.data.ok){ ivGo.disabled = false; ivFail(r.data.message || 'Could not add them.'); return; }
+      ivReset(); ivLoad(); loadAudit();
+    }).catch(function(){ ivGo.disabled = false; ivFail('Network error — could not reach the backend.'); });
   });
 
   // --- Import attendees: upload an Excel/CSV list, review who will be added, confirm ---

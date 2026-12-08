@@ -23,6 +23,7 @@ import { dayIsOpen, dayOpensAt, dayClosesAt, ensureFirstDay, pickSigningDay, anc
 import { geoStatusFor } from '../lib/geo.js';
 import { liveCheck, makeProof, shortCodeIsValid, LIVE_REFUSAL } from '../lib/liveCode.js';
 import { maskName } from '../lib/mask.js';
+import { isOptional, noPhoneKey, hasNoPhone, noContactProblem } from '../lib/requiredFields.js';
 import { certificateEligible, loadCertificateSnapshot, certificateStillHolds, publicCertificateView } from '../lib/certificate.js';
 import { canAccessKind, dayStatus, STAGE_LABEL } from '../lib/duty.js';
 import { moduleOn, orgPlanFor } from '../lib/orgPlan.js';
@@ -96,11 +97,35 @@ export function isValidConsentAnswer(value) {
 // Name, organization and a well-formed email are required on every entry,
 // same as the sign-in form enforces client-side. Returns the first missing
 // field's label, or null when all are present.
-export function missingAttendeeField(body) {
+export function missingAttendeeField(body, event = {}) {
   if (!String(body.name || '').trim()) return 'name';
-  if (!String(body.org || '').trim()) return 'organization';
-  if (!isValidEmailShape(String(body.email || '').trim())) return 'email address';
+  if (!String(body.org || '').trim() && !isOptional(event, 'org')) return 'organization';
+  // A blank email is fine where the organiser made it optional, but one that is typed must still be an address.
+  const email = String(body.email || '').trim();
+  if (email ? !isValidEmailShape(email) : !isOptional(event, 'email')) return 'email address';
   return null;
+}
+
+// Reads the phone number off a sign-in. Where the organiser made it optional, a blank is allowed (the row then
+// carries a one-off marker, so the one-person-one-phone rule still holds for everyone who did give one). On an
+// invited-only event the number must be on the list, unless someone who runs the event is typing it in or the
+// person is only re-saving the number they already signed with. `existing` is the row being edited, if any.
+// Returns { phone, phoneNormalized } or { refusal } with the JSON to send back.
+async function readPhoneFor(event, req, body, existing) {
+  const typed = String(body.phone || '').trim();
+  if (!typed && isOptional(event, 'phone')) {
+    return { phone: '', phoneNormalized: existing && hasNoPhone(existing.phoneNormalized) ? existing.phoneNormalized : noPhoneKey() };
+  }
+  const issue = phoneProblem(typed);
+  if (issue) return { refusal: { ok: false, error: 'INVALID_PHONE', message: issue.message } };
+  const phoneNormalized = normalizePhone(typed);
+  if (event.invitedOnly && !canManageEvent(req.user, event) && !(existing && existing.phoneNormalized === phoneNormalized)) {
+    const invited = await prisma.eventInvitee.findUnique({ where: { eventId_phoneNormalized: { eventId: event.id, phoneNormalized } }, select: { id: true } });
+    if (!invited) {
+      return { refusal: { ok: false, error: 'NOT_ON_LIST', message: 'That phone number is not on the invited list for this event. Use the number you registered with, or ask the organiser.' } };
+    }
+  }
+  return { phone: typed, phoneNormalized };
 }
 
 // Refuses a sign-in or edit that looks like someone already on the sheet (see lib/lookalike.js).
@@ -218,6 +243,9 @@ function publicEventMeta(event) {
     geoCheck: Boolean(event.geoCheck),
     // Tells the page that signing needs the code on the screen at the venue.
     liveCode: Boolean(event.liveCode),
+    // Only people on the organiser's list can sign, and which details the organiser decided are optional.
+    invitedOnly: Boolean(event.invitedOnly),
+    optionalFields: ['phone', 'email', 'org'].filter((f) => isOptional(event, f)),
     kind: event.kind
   };
 }
@@ -654,6 +682,18 @@ publicRouter.post('/events/:slug/live-code', liveCodeLimiter, ah(async (req, res
   res.json({ ok: true, proof: p.proof, proofExpiresAt: p.expiresAt });
 }));
 
+// "Is this number on the list?" for an invited-only event, asked as the person finishes typing it. The answer is
+// the person's own name with all but the first letter of each word hidden, enough to recognise themselves and
+// not enough for someone who typed another person's number to learn whose it is.
+publicRouter.post('/events/:slug/invitee-check', attendanceLimiter, ah(async (req, res) => {
+  const event = await prisma.event.findUnique({ where: { slug: req.params.slug } });
+  if (!event || event.deletedAt || !event.invitedOnly) return res.json({ ok: true, required: false });
+  const phoneNormalized = normalizePhone(String(req.body.phone || ''));
+  if (!phoneNormalized) return res.json({ ok: true, required: true, onList: false });
+  const invitee = await prisma.eventInvitee.findUnique({ where: { eventId_phoneNormalized: { eventId: event.id, phoneNormalized } }, select: { name: true } });
+  res.json({ ok: true, required: true, onList: Boolean(invitee), maskedName: invitee ? maskName(invitee.name) : undefined });
+}));
+
 publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, res) => {
   const event = await prisma.event.findUnique({ where: { slug: req.params.slug } });
   if (!event || event.deletedAt) return res.json({ ok: false, error: 'Unknown event' });
@@ -676,12 +716,13 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
   if (live) return res.json(live);
 
   const clientId = String(req.body.clientId || '');
-  const phone = String(req.body.phone || '');
-  const phoneNormalized = normalizePhone(phone);
-  const phoneIssue = phoneProblem(phone);
-  if (phoneIssue) return res.json({ ok: false, error: 'INVALID_PHONE', message: phoneIssue.message });
-  const missing = missingAttendeeField(req.body);
+  const got = await readPhoneFor(event, req, req.body, null);
+  if (got.refusal) return res.json(got.refusal);
+  const { phone, phoneNormalized } = got;
+  const missing = missingAttendeeField(req.body, event);
   if (missing) return res.json({ ok: false, error: 'MISSING_FIELD', message: `Please provide your ${missing}.` });
+  const noContact = noContactProblem(event, { phone, email: req.body.email });
+  if (noContact) return res.json({ ok: false, error: 'MISSING_CONTACT', message: noContact });
   if (isBlankSignature(req.body.signature)) {
     return res.json({ ok: false, error: 'MISSING_SIGNATURE', message: 'A signature is required â€” please draw it before submitting.' });
   }
@@ -933,12 +974,13 @@ publicRouter.patch('/events/:slug/attendance/:clientId', attendanceLimiter, ah(a
     return res.json({ ok: false, error: 'NOT_FOUND', message: 'This entry can only be edited from the device it was submitted on.' });
   }
 
-  const phone = String(req.body.phone || '');
-  const phoneNormalized = normalizePhone(phone);
-  const phoneIssue = phoneProblem(phone);
-  if (phoneIssue) return res.json({ ok: false, error: 'INVALID_PHONE', message: phoneIssue.message });
-  const missing = missingAttendeeField(req.body);
+  const got = await readPhoneFor(event, req, req.body, existing);
+  if (got.refusal) return res.json(got.refusal);
+  const { phone, phoneNormalized } = got;
+  const missing = missingAttendeeField(req.body, event);
   if (missing) return res.json({ ok: false, error: 'MISSING_FIELD', message: `Please provide your ${missing}.` });
+  const noContact = noContactProblem(event, { phone, email: req.body.email });
+  if (noContact) return res.json({ ok: false, error: 'MISSING_CONTACT', message: noContact });
   if (isBlankSignature(req.body.signature)) {
     return res.json({ ok: false, error: 'MISSING_SIGNATURE', message: 'A signature is required â€” please draw it before saving.' });
   }
@@ -1008,9 +1050,9 @@ publicRouter.patch('/events/:slug/attendance/:rowId/admin-edit', ah(async (req, 
   const row = await prisma.attendance.findFirst({ where: { id: req.params.rowId, eventId: event.id } });
   if (!row) return res.json({ ok: false, error: 'NOT_FOUND' });
 
-  const phone = String(req.body.phone || '');
-  const phoneNormalized = normalizePhone(phone);
-  if (!phoneNormalized) return res.json({ ok: false, error: 'INVALID_PHONE', message: 'Enter a valid phone number. Outside Kenya, start with + and the country code.' });
+  const got = await readPhoneFor(event, req, req.body, row);
+  if (got.refusal) return res.json(got.refusal);
+  const { phone, phoneNormalized } = got;
   const emailNormalized = normalizeEmail(req.body.email);
 
   try {
