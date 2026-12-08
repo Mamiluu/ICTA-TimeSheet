@@ -395,6 +395,9 @@ model Event {
   seals      SheetSeal[]
   certificates AttendanceCertificate[]
   liveScreens  LiveScreen[]
+  invitees     EventInvitee[]
+  invitedOnly  Boolean @default(false)
+  optionalFields String[] @default([])
 
   // Whether attendees can issue a verifiable certificate of attendance for
   // this event once its last day has ended.
@@ -727,4 +730,21 @@ model PlanChangeRequest {
 
   @@index([organisationId, status])
   @@index([status, createdAt])
+}
+// One person the organiser expects at an event. Matched by phone number when someone signs, so a made-up or
+// borrowed number is turned away when the event is invited-only. Whether they have signed is read from the
+// attendance rows, not stored here, so it can never disagree with the sheet.
+model EventInvitee {
+  id              String   @id @default(uuid())
+  eventId         String
+  event           Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name            String
+  organization    String?
+  email           String?
+  phone           String
+  phoneNormalized String
+  createdAt       DateTime @default(now())
+
+  @@unique([eventId, phoneNormalized])
+  @@index([eventId])
 }

@@ -31,6 +31,7 @@ import { descendantIds, chainUp, inheritedLetterhead } from '../lib/units.js';
 import { sheetShareLimiter, sheetPdfLimiter } from '../middleware/rateLimit.js';
 import { readSheetBuffer } from '../lib/readSheet.js';
 import { planImport, insertImport } from '../lib/attendanceImport.js';
+import { planInvitees, insertInvitees } from '../lib/invitees.js';
 import { newSecret } from '../lib/liveCode.js';
 import { livePayload, screenRefusal, screenStatus, newPairCode, showPairCode, cleanLabel, PAIR_TTL_MS, MAX_SCREENS_PER_EVENT } from '../lib/liveScreen.js';
 
@@ -53,6 +54,7 @@ function publicEvent(ev, count) {
     geoCheck: ev.geoCheck,
     geoRadiusM: ev.geoRadiusM,
     liveCode: ev.liveCode,
+    invitedOnly: Boolean(ev.invitedOnly),
     meetingLink: ev.meetingLink,
     certificatesEnabled: ev.certificatesEnabled,
     letterheadUnitId: ev.letterheadUnitId || null,
@@ -261,7 +263,7 @@ adminRouter.post('/events', ah(async (req, res) => {
     data: {
       slug: eventSlugId(f.name), name: f.name, description: f.description,
       startAt, endAt, timezone: f.timezone,
-      locationType: f.locationType, address: f.address, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, liveCode: kind !== 'DUTY_ROLL' && f.liveCode, liveSecret: kind !== 'DUTY_ROLL' && f.liveCode ? newSecret() : null, meetingLink: f.meetingLink, certificatesEnabled: kind === 'DUTY_ROLL' || !hasModule(req.user.organisation, 'CERTIFICATES') ? false : f.certificatesEnabled,
+      locationType: f.locationType, address: f.address, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, liveCode: kind !== 'DUTY_ROLL' && f.liveCode, liveSecret: kind !== 'DUTY_ROLL' && f.liveCode ? newSecret() : null, invitedOnly: kind !== 'DUTY_ROLL' && req.body.invitedOnly === true, meetingLink: f.meetingLink, certificatesEnabled: kind === 'DUTY_ROLL' || !hasModule(req.user.organisation, 'CERTIFICATES') ? false : f.certificatesEnabled,
       kind, authorisedBy: authority.authorisedBy, authorityRef: authority.authorityRef,
       county: req.user.county, ownerId: req.user.id, departmentId: req.user.departmentId, organisationId: req.user.organisationId, letterheadUnitId: letter.value,
       days: { create: days.map((d, i) => ({ position: i + 1, startAt: d.startAt, endAt: d.endAt, place: d.place })) }
@@ -444,6 +446,61 @@ adminRouter.post('/events/:id/import', ah(async (req, res) => {
     });
   }
   res.json({ ok: true, added, skipped: plan.skipped.length, failed });
+}));
+
+// The invited list: the people the organiser expects, who is signed and who is not yet. When the event is
+// "invited only" a signature is accepted only from a phone number on this list (see public.js).
+adminRouter.get('/events/:id/invitees', ah(async (req, res) => {
+  const event = await findOwnEvent(req);
+  if (!event) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  const [invitees, signed] = await Promise.all([
+    prisma.eventInvitee.findMany({ where: { eventId: event.id }, orderBy: [{ name: 'asc' }] }),
+    prisma.attendance.findMany({ where: { eventId: event.id, status: { not: 'RETIRED' } }, select: { phoneNormalized: true } })
+  ]);
+  const has = new Set(signed.map((a) => a.phoneNormalized));
+  const rows = invitees.map((i) => ({ id: i.id, name: i.name, organisation: i.organization, email: i.email, phone: i.phoneNormalized, signed: has.has(i.phoneNormalized) }));
+  const invited = new Set(invitees.map((i) => i.phoneNormalized));
+  res.json({
+    ok: true,
+    invitedOnly: Boolean(event.invitedOnly),
+    invitees: rows,
+    counts: { invited: rows.length, signed: rows.filter((r) => r.signed).length, uninvited: signed.filter((a) => !invited.has(a.phoneNormalized)).length }
+  });
+}));
+
+adminRouter.post('/events/:id/invitees', ah(async (req, res) => {
+  const event = await findOwnEvent(req);
+  if (!event) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  if (event.kind === 'DUTY_ROLL') return res.status(400).json({ ok: false, error: 'NOT_ATTENDANCE', message: 'A payment sheet already has its own list of payees.' });
+  const { fileName, data, apply } = req.body || {};
+  const ext = /\.(xlsx|csv)$/i.exec(String(fileName || ''))?.[0].toLowerCase();
+  if (!ext) return res.status(400).json({ ok: false, error: 'BAD_FILE', message: 'Choose an Excel (.xlsx) or CSV file.' });
+  if (typeof data !== 'string' || !/^[A-Za-z0-9+/=\s]+$/.test(data)) return res.status(400).json({ ok: false, error: 'BAD_FILE', message: 'That file could not be read.' });
+  const bytes = Buffer.from(data, 'base64');
+  if (!bytes.length || bytes.length > IMPORT_MAX_BYTES) return res.status(400).json({ ok: false, error: 'BAD_FILE', message: 'That file is empty or too large (the limit is about 1 MB; split it in two).' });
+  let sheet;
+  try { sheet = readSheetBuffer(bytes, ext); } catch {
+    return res.status(400).json({ ok: false, error: 'BAD_FILE', message: 'That does not look like a valid Excel or CSV file. If it is an old .xls file, open it in Excel and save it as .xlsx.' });
+  }
+  const plan = await planInvitees(event.id, sheet);
+  if (plan.error) return res.status(400).json({ ok: false, error: 'BAD_SHEET', message: plan.error });
+  if (!apply) {
+    return res.json({ ok: true, preview: { toAdd: plan.toAdd.map((r) => ({ rowNum: r.rowNum, name: r.name, organisation: r.organisation, phone: r.phoneNormalized })), skipped: plan.skipped } });
+  }
+  const { added, failed } = await insertInvitees(event.id, plan.toAdd);
+  if (added) {
+    await writeAudit({ actorId: req.user.id, action: 'EVENT_INVITEES_ADDED', targetType: 'Event', targetId: event.id, metadata: { source: String(fileName).slice(0, 120), added, skipped: plan.skipped.length, failed: failed.length }, req });
+  }
+  res.json({ ok: true, added, skipped: plan.skipped.length, failed });
+}));
+
+adminRouter.delete('/events/:id/invitees/:inviteeId', ah(async (req, res) => {
+  const event = await findOwnEvent(req);
+  if (!event) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  const gone = await prisma.eventInvitee.deleteMany({ where: { id: req.params.inviteeId, eventId: event.id } });
+  if (!gone.count) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  await writeAudit({ actorId: req.user.id, action: 'EVENT_INVITEE_REMOVED', targetType: 'Event', targetId: event.id, metadata: { inviteeId: req.params.inviteeId }, req });
+  res.json({ ok: true });
 }));
 
 // Switching the live code on makes a secret for the event once; switching it off keeps the secret, so
@@ -674,7 +731,7 @@ adminRouter.put('/events/:id', ah(async (req, res) => {
     }
     return tx.event.update({
       where: { id: event.id },
-      data: { ...after, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, ...liveFields(event, f), certificatesEnabled: event.kind === 'DUTY_ROLL' ? false : f.certificatesEnabled, ...(authority || {}), ...(letter.value !== undefined ? { letterheadUnitId: letter.value } : {}) }
+      data: { ...after, latitude: f.latitude, longitude: f.longitude, geoCheck: f.geoCheck, geoRadiusM: f.geoRadiusM, ...liveFields(event, f), ...(event.kind !== 'DUTY_ROLL' && typeof req.body.invitedOnly === 'boolean' ? { invitedOnly: req.body.invitedOnly } : {}), certificatesEnabled: event.kind === 'DUTY_ROLL' ? false : f.certificatesEnabled, ...(authority || {}), ...(letter.value !== undefined ? { letterheadUnitId: letter.value } : {}) }
     });
   });
   await writeAudit({
