@@ -57,7 +57,7 @@
 <body>
 <main>
   <div class="brand"><img src="assets/icta_logo_cropped.png" alt=""><span>Payment sheet</span></div>
-  <h1 id="title">Loading…</h1>
+  <h1 id="title">Loadingâ€¦</h1>
   <p class="sub" id="sub"></p>
 
   <div class="card" id="daysCard" hidden>
@@ -68,7 +68,7 @@
   <div class="card" id="findCard" hidden>
     <h2 id="findTitle">Sign for today</h2>
     <label for="phone">The phone number you were registered with</label>
-    <input type="tel" id="phone" placeholder="e.g. 0712 345 678" autocomplete="tel" inputmode="tel">
+    <input type="tel" id="phone" placeholder="e.g. 0712 345 678 or +44 7911 123456" autocomplete="tel" inputmode="tel">
     <div class="row"><button type="button" class="primary" id="findBtn">Find my name</button></div>
     <p class="msg" id="findMsg" role="status" aria-live="polite"></p>
     <p class="hint">Only people on the list can sign. If your number is not found, ask the person who organised the engagement to add you.</p>
@@ -87,7 +87,7 @@
   <div class="card mine" id="mineCard" hidden>
     <h2>See my days</h2>
     <label for="minePhone">Your registered phone number</label>
-    <input type="tel" id="minePhone" placeholder="e.g. 0712 345 678" autocomplete="tel" inputmode="tel">
+    <input type="tel" id="minePhone" placeholder="e.g. 0712 345 678 or +44 7911 123456" autocomplete="tel" inputmode="tel">
     <div class="row"><button type="button" id="mineBtn">Show my days</button></div>
     <p class="msg" id="mineMsg" role="status" aria-live="polite"></p>
     <div id="mineOut" hidden>
@@ -138,7 +138,7 @@
     info.days.forEach(function(d){
       var li = document.createElement('li');
       var left = document.createElement('div');
-      var a = document.createElement('div'); a.textContent = 'Day ' + d.position + ' · ' + (d.place || '');
+      var a = document.createElement('div'); a.textContent = 'Day ' + d.position + ' Â· ' + (d.place || '');
       var b = document.createElement('div'); b.className = 'when'; b.textContent = dayLabel(d) + ', ' + fmt(d.startAt, { hour: 'numeric', minute: '2-digit' }) + ' to ' + fmt(d.endAt, { hour: 'numeric', minute: '2-digit' });
       left.appendChild(a); left.appendChild(b);
       var tag = document.createElement('span');
@@ -155,7 +155,7 @@
     if(!openDay){
       $('sub').textContent = 'Signing is not open right now. Come back on a working day while it is open.';
     } else {
-      $('findTitle').textContent = 'Sign for day ' + openDay.position + (openDay.place ? ' · ' + openDay.place : '');
+      $('findTitle').textContent = 'Sign for day ' + openDay.position + (openDay.place ? ' Â· ' + openDay.place : '');
     }
   }
 
@@ -170,14 +170,14 @@
   $('findBtn').addEventListener('click', function(){
     phone = $('phone').value.trim();
     if(!phone){ say('findMsg', 'Enter your phone number first.', 'err'); return; }
-    var btn = this; btn.disabled = true; say('findMsg', 'Looking…');
+    var btn = this; btn.disabled = true; say('findMsg', 'Lookingâ€¦');
     API.post('/api/events/' + encodeURIComponent(slug) + '/days/' + encodeURIComponent(openDay.id) + '/lookup', { phone: phone }).then(function(r){
       btn.disabled = false;
       if(!r.data.ok){ say('findMsg', r.data.message || 'Could not check that number right now.', 'err'); return; }
       if(r.data.alreadySigned){ say('findMsg', 'You have already signed today, ' + r.data.maskedName + '. Thank you.', 'ok'); return; }
       say('findMsg', '');
       $('maskedName').textContent = r.data.maskedName;
-      $('confirmDay').textContent = 'Day ' + openDay.position + ' · ' + dayLabel(openDay) + (openDay.place ? ' · ' + openDay.place : '');
+      $('confirmDay').textContent = 'Day ' + openDay.position + ' Â· ' + dayLabel(openDay) + (openDay.place ? ' Â· ' + openDay.place : '');
       show('findCard', false); show('confirmCard', true);
     }).catch(function(){ btn.disabled = false; say('findMsg', 'No connection. Please try again.', 'err'); });
   });
@@ -202,13 +202,13 @@
 
   $('saveBtn').addEventListener('click', function(){
     if(!hasInk){ say('padMsg', 'Please draw your signature in the box first.', 'err'); return; }
-    var btn = this; btn.disabled = true; say('padMsg', 'Saving…');
+    var btn = this; btn.disabled = true; say('padMsg', 'Savingâ€¦');
     API.post('/api/events/' + encodeURIComponent(slug) + '/days/' + encodeURIComponent(openDay.id) + '/check-in', { phone: phone, signature: canvas.toDataURL('image/png') }).then(function(r){
       btn.disabled = false;
       if(!r.data.ok){ say('padMsg', r.data.message || 'This could not be recorded right now.', 'err'); return; }
       show('padCard', false); show('doneCard', true);
       $('doneTitle').textContent = 'Day ' + openDay.position + ' recorded';
-      $('doneSub').textContent = dayLabel(openDay) + (openDay.place ? ' · ' + openDay.place : '') + '. You can close this page.';
+      $('doneSub').textContent = dayLabel(openDay) + (openDay.place ? ' Â· ' + openDay.place : '') + '. You can close this page.';
     }).catch(function(){ btn.disabled = false; say('padMsg', 'No connection. Please try again when you have signal.', 'err'); });
   });
 
@@ -222,7 +222,7 @@
     d.days.forEach(function(day){
       var row = document.createElement('div'); row.className = 'd';
       var left = document.createElement('div');
-      var a = document.createElement('div'); a.textContent = 'Day ' + day.position + (day.place ? ' · ' + day.place : '');
+      var a = document.createElement('div'); a.textContent = 'Day ' + day.position + (day.place ? ' Â· ' + day.place : '');
       var b = document.createElement('div'); b.className = 'w'; b.textContent = fmt(day.startAt, { weekday: 'short', day: 'numeric', month: 'short' });
       left.appendChild(a); left.appendChild(b);
       var existing = d.queries.filter(function(q){ return q.dayId === day.id; })[0];
@@ -239,7 +239,7 @@
         box.appendChild(ta); box.appendChild(send); box.appendChild(note);
         btn.addEventListener('click', function(){ box.hidden = !box.hidden; });
         send.addEventListener('click', function(){
-          send.disabled = true; note.textContent = 'Sending…'; note.className = 'msg';
+          send.disabled = true; note.textContent = 'Sendingâ€¦'; note.className = 'msg';
           API.post('/api/duty/' + encodeURIComponent(slug) + '/query', { phone: minePhone, dayId: day.id, message: ta.value }).then(function(r){
             send.disabled = false;
             if(!r.data.ok){ note.textContent = r.data.message || 'Could not send that.'; note.className = 'msg err'; return; }
@@ -257,7 +257,7 @@
     $('mineOut').hidden = false;
   }
   function loadMine(){
-    var btn = $('mineBtn'); btn.disabled = true; say('mineMsg', 'Looking…');
+    var btn = $('mineBtn'); btn.disabled = true; say('mineMsg', 'Lookingâ€¦');
     API.post('/api/duty/' + encodeURIComponent(slug) + '/mine', { phone: minePhone }).then(function(r){
       btn.disabled = false;
       if(!r.data.ok){ say('mineMsg', r.data.message || 'Could not check that number right now.', 'err'); $('mineOut').hidden = true; return; }

@@ -1,16 +1,13 @@
 // Copyright (c) 2026 Asya Hafidh <msanifuasiya@gmail.com>. All Rights Reserved.
 // Proprietary and confidential. See LICENSE in the repository root.
 
-// Mirrors the attendee page's normalizeKenyanPhone() and the previous
-// google-apps-script.gs normalizePhone_() so "0712345678" and
-// "+254712345678" are recognized as the same attendee regardless of which
-// form was sent -- kept identical to the prior backend's behavior.
+import { Phone } from './phone.js';
+
+// Any phone number in the world, saved as +<country code><number>. "0712345678" and "+254712345678" are
+// still the same attendee; "+44 7911 123456" and "0044 7911 123456" are too. The rules are in
+// assets/phone.js, shared with the sign-in pages. null when it cannot be read as a phone number.
 export function normalizePhone(raw) {
-  const v = String(raw || '').trim().replace(/[\s-]/g, '');
-  if (/^0\d{9}$/.test(v)) return '+254' + v.slice(1);
-  if (/^\+254\d{9}$/.test(v)) return v;
-  if (/^254\d{9}$/.test(v)) return '+' + v;
-  return null;
+  return Phone.normalize(raw);
 }
 
 export function normalizeEmail(raw) {

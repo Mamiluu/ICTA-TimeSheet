@@ -102,7 +102,7 @@ export function cleanPayee(body) {
 
   const phone = text(body.phone, 30);
   const phoneNormalized = normalizePhone(phone);
-  if (!phoneNormalized) return { error: 'Enter a valid Kenyan phone number. The person uses it to sign each day.' };
+  if (!phoneNormalized) return { error: 'Enter a valid phone number (outside Kenya, with + and the country code). The person uses it to sign each day.' };
 
   const rate = Number(body.ratePerDay);
   if (!Number.isInteger(rate) || rate < 0 || rate > MAX_RATE_PER_DAY) {

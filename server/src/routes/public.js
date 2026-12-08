@@ -407,7 +407,7 @@ async function findDutyPayee(req) {
   const event = await prisma.event.findUnique({ where: { slug: req.params.slug } });
   if (!event || event.deletedAt || event.kind !== 'DUTY_ROLL') return { status: 404, body: { ok: false, error: 'NOT_FOUND' } };
   const phoneNormalized = normalizePhone(String(req.body.phone || ''));
-  if (!phoneNormalized) return { status: 200, body: { ok: false, error: 'INVALID_PHONE', message: 'Enter a valid Kenyan phone number.' } };
+  if (!phoneNormalized) return { status: 200, body: { ok: false, error: 'INVALID_PHONE', message: 'Enter a valid phone number. Outside Kenya, start with + and the country code.' } };
   const attendee = await prisma.attendance.findUnique({
     where: { eventId_phoneNormalized: { eventId: event.id, phoneNormalized } },
     include: { dutyPayee: true, daySignatures: { select: { dayId: true } } }
@@ -683,7 +683,7 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
   const missing = missingAttendeeField(req.body);
   if (missing) return res.json({ ok: false, error: 'MISSING_FIELD', message: `Please provide your ${missing}.` });
   if (isBlankSignature(req.body.signature)) {
-    return res.json({ ok: false, error: 'MISSING_SIGNATURE', message: 'A signature is required — please draw it before submitting.' });
+    return res.json({ ok: false, error: 'MISSING_SIGNATURE', message: 'A signature is required â€” please draw it before submitting.' });
   }
   if (!isValidConsentAnswer(req.body.photoVideoConsent)) {
     return res.json({ ok: false, error: 'MISSING_CONSENT', message: 'Please indicate whether you consent to being photographed/recorded before submitting.' });
@@ -786,7 +786,7 @@ publicRouter.post('/events/:slug/days/:dayId/signatures', attendanceLimiter, ah(
   }
 
   if (isBlankSignature(req.body.signature)) {
-    return res.json({ ok: false, error: 'MISSING_SIGNATURE', message: 'A signature is required — please draw it before submitting.' });
+    return res.json({ ok: false, error: 'MISSING_SIGNATURE', message: 'A signature is required â€” please draw it before submitting.' });
   }
   if (!dayIsOpen(day)) {
     return res.json({
@@ -861,7 +861,7 @@ async function findForPhoneCheckIn(req) {
   }
 
   const phoneNormalized = normalizePhone(String(req.body.phone || ''));
-  if (!phoneNormalized) return { error: { ok: false, error: 'INVALID_PHONE', message: 'Enter a valid Kenyan phone number.' } };
+  if (!phoneNormalized) return { error: { ok: false, error: 'INVALID_PHONE', message: 'Enter a valid phone number. Outside Kenya, start with + and the country code.' } };
 
   const attendee = await prisma.attendance.findUnique({ where: { eventId_phoneNormalized: { eventId: event.id, phoneNormalized } } });
   if (!attendee || attendee.status === 'RETIRED') {
@@ -887,7 +887,7 @@ publicRouter.post('/events/:slug/days/:dayId/check-in', checkInLimiter, ah(async
   if (found.error) return res.json(found.error);
   const { event, day, attendee } = found;
   if (isBlankSignature(req.body.signature)) {
-    return res.json({ ok: false, error: 'MISSING_SIGNATURE', message: 'A signature is required — please draw it before submitting.' });
+    return res.json({ ok: false, error: 'MISSING_SIGNATURE', message: 'A signature is required â€” please draw it before submitting.' });
   }
   const existing = await prisma.sessionSignature.findUnique({
     where: { attendanceId_dayId: { attendanceId: attendee.id, dayId: day.id } }
@@ -940,7 +940,7 @@ publicRouter.patch('/events/:slug/attendance/:clientId', attendanceLimiter, ah(a
   const missing = missingAttendeeField(req.body);
   if (missing) return res.json({ ok: false, error: 'MISSING_FIELD', message: `Please provide your ${missing}.` });
   if (isBlankSignature(req.body.signature)) {
-    return res.json({ ok: false, error: 'MISSING_SIGNATURE', message: 'A signature is required — please draw it before saving.' });
+    return res.json({ ok: false, error: 'MISSING_SIGNATURE', message: 'A signature is required â€” please draw it before saving.' });
   }
   if (!isValidConsentAnswer(req.body.photoVideoConsent)) {
     return res.json({ ok: false, error: 'MISSING_CONSENT', message: 'Please indicate whether you consent to being photographed/recorded before saving.' });
@@ -1010,7 +1010,7 @@ publicRouter.patch('/events/:slug/attendance/:rowId/admin-edit', ah(async (req, 
 
   const phone = String(req.body.phone || '');
   const phoneNormalized = normalizePhone(phone);
-  if (!phoneNormalized) return res.json({ ok: false, error: 'INVALID_PHONE', message: 'Enter a valid Kenyan phone number.' });
+  if (!phoneNormalized) return res.json({ ok: false, error: 'INVALID_PHONE', message: 'Enter a valid phone number. Outside Kenya, start with + and the country code.' });
   const emailNormalized = normalizeEmail(req.body.email);
 
   try {
