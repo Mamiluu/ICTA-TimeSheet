@@ -7,7 +7,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="only light"><meta name="darkreader-lock">
 <meta name="theme-color" content="#faf7f0">
-<meta name="description" content="Sign in for this event â€” draw your signature, no app or account needed.">
+<meta name="description" content="Sign in for this event — draw your signature, no app or account needed.">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icta_logo_cropped.png">
 <link rel="icon" href="assets/icta_logo_cropped.png">
@@ -599,7 +599,7 @@
     background:var(--paper);
     color:var(--ink);
   }
-  table.roster td.sign-cell button::before{ content:"âœŽ"; font-size:11px; }
+  table.roster td.sign-cell button::before{ content:"✎"; font-size:11px; }
   table.roster td.sign-cell button:hover{ border-color:var(--accent2); color:var(--accent2); }
 
   /*  Online / offline status pill + local queue notice */
@@ -867,7 +867,7 @@
 <div class="notice" id="noEventNotice" style="display:none;">
   <h2 id="noEventTitle">No event selected</h2>
   <p id="noEventBody">This link is missing an event. Ask your event organizer for the attendance link, or scan the QR code posted at the venue.</p>
-  <p id="noEventAdminLink"><a href="admin">Event organizer? Manage events â†’</a></p>
+  <p id="noEventAdminLink"><a href="admin">Event organizer? Manage events →</a></p>
 </div>
 
 <div id="mainContent">
@@ -891,7 +891,7 @@
   </div>
 
   <div class="closing-soon-banner" id="liveBanner" role="status">
-    <span class="icon">ðŸ“·</span>
+    <span class="icon">📷</span>
     <span><strong>This event uses a live code. </strong> <span id="liveBannerText"></span>
       <form id="liveForm" style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;" autocomplete="off">
         <input id="liveTyped" inputmode="numeric" maxlength="7" placeholder="6 digit code" aria-label="Code shown on the screen" style="width:150px; padding:7px 10px; font:inherit; letter-spacing:.12em;">
@@ -902,24 +902,24 @@
   </div>
 
   <div class="closing-soon-banner" id="closingSoonBanner">
-    <span class="icon">â³</span>
+    <span class="icon">⏳</span>
     <span><strong>Closing soon </strong> <span id="closingSoonText"></span></span>
   </div>
 
   <div class="event-box">
     <div class="field">
       <label>EVENT DETAILS:</label>
-      <div class="field-value" id="eventDetailsDisplay">Loadingâ€¦</div>
+      <div class="field-value" id="eventDetailsDisplay">Loading…</div>
       <div class="field-desc" id="eventDescriptionDisplay" style="display:none;"></div>
     </div>
     <div class="row">
       <div class="field">
         <label>WHEN:</label>
-        <div class="field-value" id="eventWhenDisplay">â€”</div>
+        <div class="field-value" id="eventWhenDisplay">—</div>
       </div>
       <div class="field">
         <label>WHERE:</label>
-        <div class="field-value" id="eventWhereDisplay">â€”</div>
+        <div class="field-value" id="eventWhereDisplay">—</div>
         <a class="where-link" id="eventWhereLink" href="#" target="_blank" rel="noopener" style="display:none;"></a>
       </div>
     </div>
@@ -927,7 +927,7 @@
 
   <div class="privacy-badge" id="privacyBadge">
     <span class="icon" aria-hidden="true">&#128274;</span>
-    <span><strong>Your entry is sealed.</strong> You can only see your own row never anyone else's name, phone, email, or signature, and not even how many people have signed in. Only this event's organizer sees the full list. <a href="privacy" target="_blank" rel="noopener">Read the privacy policy â†’</a></span>
+    <span><strong>Your entry is sealed.</strong> You can only see your own row never anyone else's name, phone, email, or signature, and not even how many people have signed in. Only this event's organizer sees the full list. <a href="privacy" target="_blank" rel="noopener">Read the privacy policy →</a></span>
   </div>
 
   <div class="receipt-banner" id="receiptBanner">
@@ -975,7 +975,7 @@
   <div class="roster-controls" id="rosterControls" style="display:none;">
     <div class="rc-search">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="6" cy="6" r="4.5"/><path d="M12.5 12.5L9.5 9.5"/></svg>
-      <input type="text" id="rosterSearch" placeholder="Search by name, organization, email or phoneâ€¦" autocomplete="off">
+      <input type="text" id="rosterSearch" placeholder="Search by name, organization, email or phone…" autocomplete="off">
       <kbd id="rosterSearchHint">/</kbd>
     </div>
     <select id="rosterStatusFilter">
@@ -1019,9 +1019,9 @@
   <div class="roster-pagination" id="rosterPagination" style="display:none;">
     <span class="rp-summary" id="rosterPageSummary"></span>
     <div class="rp-nav">
-      <button type="button" id="rosterPrevBtn" aria-label="Previous page">â€¹</button>
+      <button type="button" id="rosterPrevBtn" aria-label="Previous page">‹</button>
       <span id="rosterPageIndicator"></span>
-      <button type="button" id="rosterNextBtn" aria-label="Next page">â€º</button>
+      <button type="button" id="rosterNextBtn" aria-label="Next page">›</button>
     </div>
   </div>
 </div>
@@ -1031,7 +1031,7 @@
   <button class="secondary" id="refreshBtn">Refresh</button>
   <button id="resetBtn">Reset Sheet</button>
 </div>
-<div class="hint">A blank row is ready below, fill it in and tap âœ“ to submit, same as signing the paper sheet. Tap the SIGN cell to draw a signature. Made a mistake after submitting? Tap Edit on your row to fix it. <span id="submittedCount"></span></div>
+<div class="hint">A blank row is ready below, fill it in and tap ✓ to submit, same as signing the paper sheet. Tap the SIGN cell to draw a signature. Made a mistake after submitting? Tap Edit on your row to fix it. <span id="submittedCount"></span></div>
 
 <div class="seal-block" id="sealBlock">
   <img id="sealQr" alt="Scan to verify this sheet" width="96" height="96">
@@ -1044,7 +1044,7 @@
   </div>
 </div>
 
-<footer class="credit">Digital ICT Authority paper attendance sheet.<br>Â© 2026 Asya Hafidh. All rights reserved.</footer>
+<footer class="credit">Digital ICT Authority paper attendance sheet.<br>© 2026 Asya Hafidh. All rights reserved.</footer>
 </div>
 
 <div class="modal-backdrop" id="sigBackdrop">
@@ -1067,8 +1067,8 @@
   var API_BASE = '';
   var POLL_INTERVAL_MS = 25000;
 
-  // Ordinary visitors always get exactly one ready-to-fill row â€” like the
-  // next open line on a paper sheet â€” with no button needed. Bulk-adding
+  // Ordinary visitors always get exactly one ready-to-fill row — like the
+  // next open line on a paper sheet — with no button needed. Bulk-adding
   // extra rows (e.g. an organizer entering people on their behalf) and
   // clearing local drafts are kiosk-management conveniences reserved for
   // whoever actually manages this event. That used to be gated by a
@@ -1095,7 +1095,7 @@
   // audit trail. This page never offers those buttons at all, for anyone.
 
   // Every event run anywhere in the country is the same page, distinguished
-  // only by ?event=<id> in the URL â€” that id is what scopes local storage
+  // only by ?event=<id> in the URL — that id is what scopes local storage
   // (so one kiosk device can be reused across events without drafts
   // bleeding into each other) and what gets sent with every submission so
   // the backend can keep each event's roster separate in the shared sheet.
@@ -1369,8 +1369,8 @@
     var tz = tzPart ? tzPart.value : timezone;
     var year = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, year: 'numeric' }).format(startAt);
 
-    if(startDay === endDay) return startDay + ' ' + year + ' Â· ' + startTime + ' â€“ ' + endTime + ' ' + tz;
-    return startDay + ', ' + startTime + ' â€“ ' + endDay + ', ' + endTime + ' ' + tz;
+    if(startDay === endDay) return startDay + ' ' + year + ' · ' + startTime + ' – ' + endTime + ' ' + tz;
+    return startDay + ', ' + startTime + ' – ' + endDay + ', ' + endTime + ' ' + tz;
   }
 
   // Purely cosmetic: a small "Zoom"/"Google Meet"/etc. hint next to a
@@ -1389,7 +1389,7 @@
   }
 
   // Event details are set once by the organizer in the admin dashboard,
-  // not typed by whoever happens to be at this device â€” so here they're
+  // not typed by whoever happens to be at this device — so here they're
   // just displayed from whatever the backend (or, offline, the last
   // cached copy) says about this eventId.
   // Details the organiser decided people need not give (phone, email, org), and whether only invited people may sign.
@@ -1406,11 +1406,11 @@
   function applyEventMeta(){
     var meta = state.meta;
     if(!meta){
-      eventDetailsDisplay.textContent = 'Loadingâ€¦';
+      eventDetailsDisplay.textContent = 'Loading…';
       eventDetailsDisplay.className = 'field-value muted';
       eventDescriptionDisplay.style.display = 'none';
-      eventWhenDisplay.textContent = 'â€”';
-      eventWhereDisplay.textContent = 'â€”';
+      eventWhenDisplay.textContent = '—';
+      eventWhereDisplay.textContent = '—';
       eventWhereLink.style.display = 'none';
       return;
     }
@@ -1427,26 +1427,26 @@
 
     eventWhenDisplay.textContent = (meta.startAt && meta.endAt && meta.timezone)
       ? clientFormatEventWhen(meta.startAt, meta.endAt, meta.timezone)
-      : 'â€”';
+      : '—';
 
     if(meta.locationType === 'VIRTUAL'){
       var platform = meta.meetingLink ? detectMeetingPlatform(meta.meetingLink) : null;
-      eventWhereDisplay.textContent = platform ? ('Virtual Â· ' + platform) : 'Virtual event';
+      eventWhereDisplay.textContent = platform ? ('Virtual · ' + platform) : 'Virtual event';
       if(meta.meetingLink){
         eventWhereLink.href = meta.meetingLink;
-        eventWhereLink.textContent = 'Join meeting â†—';
+        eventWhereLink.textContent = 'Join meeting ↗';
         eventWhereLink.style.display = '';
       } else {
         eventWhereLink.style.display = 'none';
       }
     } else {
-      eventWhereDisplay.textContent = meta.address || 'â€”';
+      eventWhereDisplay.textContent = meta.address || '—';
       if(meta.address){
         // Derived, not stored -- see the matching comment in admin.html;
         // this always reflects whatever address the event currently has,
         // never a separately-saved link that could go stale.
         eventWhereLink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(meta.address);
-        eventWhereLink.textContent = 'Get directions â†—';
+        eventWhereLink.textContent = 'Get directions ↗';
         eventWhereLink.style.display = '';
       } else {
         eventWhereLink.style.display = 'none';
@@ -1469,7 +1469,7 @@
   }
 
   // Guarantees there is always exactly one open, unsubmitted row waiting
-  // for whoever is at this device â€” the digital equivalent of "the next
+  // for whoever is at this device — the digital equivalent of "the next
   // blank line" on a paper sign-in sheet. Ordinary visitors never need to
   // click anything to get a row to fill in.
   function ensureDraftRow(){
@@ -1547,7 +1547,7 @@
     if(!show) return;
     var start = (currentPage - 1) * PAGE_SIZE + 1;
     var end = Math.min(filteredCount, currentPage * PAGE_SIZE);
-    rosterPageSummary.textContent = 'Showing ' + start + 'â€“' + end + ' of ' + filteredCount;
+    rosterPageSummary.textContent = 'Showing ' + start + '–' + end + ' of ' + filteredCount;
     rosterPageIndicator.textContent = 'Page ' + currentPage + ' of ' + totalPages;
     rosterPrevBtn.disabled = currentPage <= 1;
     rosterNextBtn.disabled = currentPage >= totalPages;
@@ -1907,7 +1907,7 @@
             var res = typed ? Phone.parse(typed) : null;
             var msg = res && !res.ok ? res.message : '';
             hint.classList.toggle('ok', !!(res && res.ok && res.code !== '254'));
-            hint.textContent = msg || (res && res.ok && res.code !== '254' ? res.country + ' Â· ' + res.display : '');
+            hint.textContent = msg || (res && res.ok && res.code !== '254' ? res.country + ' · ' + res.display : '');
             hint.style.display = hint.textContent ? '' : 'none';
             // On an invited-only event, say straight away whether this number is on the list. The person sees
             // their own name with most letters hidden, enough to recognise themselves and no more.
@@ -2041,7 +2041,7 @@
           sigWrap.appendChild(copyBtn);
           var hint = document.createElement('div');
           hint.className = 'sig-request-hint';
-          hint.textContent = 'Send to ' + (row.phone || row.email || 'attendee') + ' â€” valid 7 days';
+          hint.textContent = 'Send to ' + (row.phone || row.email || 'attendee') + ' — valid 7 days';
           sigWrap.appendChild(hint);
         } else {
           var reqBtn = document.createElement('button');
@@ -2051,7 +2051,7 @@
         }
         signTd.appendChild(sigWrap);
       } else {
-        signTd.textContent = 'â€”';
+        signTd.textContent = '—';
       }
       if(dayDraft){
         var todayIdx = Math.max(0, eventDays.findIndex(function(d){ return d.open; }));
@@ -2070,18 +2070,18 @@
         var saveBtn = document.createElement('button');
         saveBtn.className = 'submit-btn';
         if(row.submitting){
-          saveBtn.textContent = 'â€¦';
+          saveBtn.textContent = '…';
           saveBtn.disabled = true;
-          saveBtn.title = 'Savingâ€¦';
+          saveBtn.title = 'Saving…';
         } else {
-          saveBtn.textContent = 'âœ“';
+          saveBtn.textContent = '✓';
           saveBtn.title = 'Save changes';
           saveBtn.addEventListener('click', function(){ saveRowEdit(row); });
         }
         actionTd.appendChild(saveBtn);
 
         var cancelEditBtn = document.createElement('button');
-        cancelEditBtn.textContent = 'âœ•';
+        cancelEditBtn.textContent = '✕';
         cancelEditBtn.title = 'Cancel editing';
         cancelEditBtn.disabled = row.submitting;
         cancelEditBtn.addEventListener('click', function(){ cancelEdit(row); });
@@ -2107,13 +2107,13 @@
 
         var confirmFlagBtn = document.createElement('button');
         confirmFlagBtn.className = 'flag-btn';
-        confirmFlagBtn.textContent = row.submitting ? 'â€¦' : 'Flag';
+        confirmFlagBtn.textContent = row.submitting ? '…' : 'Flag';
         confirmFlagBtn.disabled = row.submitting;
         confirmFlagBtn.addEventListener('click', function(){ saveFlag(row); });
         reasonActions.appendChild(confirmFlagBtn);
 
         var cancelFlagBtn = document.createElement('button');
-        cancelFlagBtn.textContent = 'âœ•';
+        cancelFlagBtn.textContent = '✕';
         cancelFlagBtn.title = 'Cancel';
         cancelFlagBtn.disabled = row.submitting;
         cancelFlagBtn.addEventListener('click', function(){ cancelFlag(row); });
@@ -2183,18 +2183,18 @@
           group.appendChild(flagBtn);
           groupHasButtons = true;
         } else if(row.status === 'FLAGGED_FOR_REMOVAL' && isAdmin && row.id){
-          var retireBtn = iconBtn('danger', 'check', row.submitting ? 'Confirmingâ€¦' : 'Confirm removal');
+          var retireBtn = iconBtn('danger', 'check', row.submitting ? 'Confirming…' : 'Confirm removal');
           retireBtn.disabled = row.submitting;
           retireBtn.addEventListener('click', function(){ retireRow(row); });
           group.appendChild(retireBtn);
 
-          var dismissBtn = iconBtn('positive', 'undo', 'Dismiss â€” clear the flag, keep the entry active');
+          var dismissBtn = iconBtn('positive', 'undo', 'Dismiss — clear the flag, keep the entry active');
           dismissBtn.disabled = row.submitting;
           dismissBtn.addEventListener('click', function(){ reopenRow(row); });
           group.appendChild(dismissBtn);
           groupHasButtons = true;
         } else if(row.status === 'RETIRED' && isAdmin && row.id){
-          var reopenBtn = iconBtn('positive', 'undo', row.submitting ? 'Reopeningâ€¦' : 'Reopen this entry');
+          var reopenBtn = iconBtn('positive', 'undo', row.submitting ? 'Reopening…' : 'Reopen this entry');
           reopenBtn.disabled = row.submitting;
           reopenBtn.addEventListener('click', function(){ reopenRow(row); });
           group.appendChild(reopenBtn);
@@ -2213,18 +2213,18 @@
         var submitBtn = document.createElement('button');
         submitBtn.className = 'submit-btn';
         if(row.submitting){
-          submitBtn.textContent = 'â€¦';
+          submitBtn.textContent = '…';
           submitBtn.disabled = true;
-          submitBtn.title = 'Submittingâ€¦';
+          submitBtn.title = 'Submitting…';
         } else {
-          submitBtn.textContent = 'âœ“';
+          submitBtn.textContent = '✓';
           submitBtn.title = 'Submit this entry';
           submitBtn.addEventListener('click', function(){ submitRow(row); });
         }
         actionTd.appendChild(submitBtn);
 
         var delBtn = document.createElement('button');
-        delBtn.textContent = 'âœ•';
+        delBtn.textContent = '✕';
         delBtn.title = 'Remove row';
         delBtn.disabled = row.submitting;
         delBtn.addEventListener('click', function(){
@@ -2250,7 +2250,7 @@
     if(!submittedCount) return;
     var n = remoteSubmittedCount;
     var base = n === 1 ? '1 / ' + capacity + ' submitted so far.' : (n + ' / ' + capacity + ' submitted so far.');
-    submittedCount.textContent = n >= capacity ? base + ' This event has reached capacity â€” no further sign-ins are being accepted.' : base;
+    submittedCount.textContent = n >= capacity ? base + ' This event has reached capacity — no further sign-ins are being accepted.' : base;
   }
 
   function displayPhone(v){
@@ -2354,7 +2354,7 @@
   // match on either is a reliable "this is the same attendee" signal and is
   // hard-blocked. Name alone is not: common Kenyan names repeat across
   // unrelated people, so a name-only match is surfaced as a confirmation
-  // prompt instead of an automatic rejection â€” this is a best-effort
+  // prompt instead of an automatic rejection — this is a best-effort
   // client-side check against whatever the device already knows about (last
   // sync from the shared sheet); the server enforces the phone/email rule
   // authoritatively so two devices signing the same person in at once can't
@@ -2470,7 +2470,7 @@
             if(window.confirm(data.message + '\n\nPress OK only if this is a different person.')) submitRow(row, true);
             return;
           }
-          alert((data && data.message) || 'Could not submit â€” please try again.');
+          alert((data && data.message) || 'Could not submit — please try again.');
         }
       })
       .catch(function(){
@@ -2488,7 +2488,7 @@
         }
         save();
         render();
-        alert('Network error â€” could not reach the shared sheet. Please check your connection and try again.');
+        alert('Network error — could not reach the shared sheet. Please check your connection and try again.');
       });
   }
 
@@ -2509,7 +2509,7 @@
     var hasQueued = state.rows.some(function(r){ return r._offlineQueued; });
     if(hasQueued){
       connPill.className = 'conn-pill show queued';
-      connPillText.textContent = 'Offline â€” your entry is saved on this device and will be sent automatically once you\'re back online.';
+      connPillText.textContent = 'Offline — your entry is saved on this device and will be sent automatically once you\'re back online.';
     } else if(!navigator.onLine){
       connPill.className = 'conn-pill show queued';
       connPillText.textContent = 'You appear to be offline.';
@@ -2538,7 +2538,7 @@
     if(!receiptBanner) return;
     receiptTitle.textContent = wasDuplicate ? 'Already on record' : 'You\'re checked in';
     var when = new Date().toLocaleString();
-    receiptSub.textContent = (row.name ? row.name + ' â€” ' : '') + (state.meta && state.meta.name ? state.meta.name : 'this event') + '. Recorded ' + when + '. Your details has already been captured and stored. ';
+    receiptSub.textContent = (row.name ? row.name + ' — ' : '') + (state.meta && state.meta.name ? state.meta.name : 'this event') + '. Recorded ' + when + '. Your details has already been captured and stored. ';
     receiptBanner.classList.add('show');
     clearTimeout(showReceipt._t);
     showReceipt._t = setTimeout(function(){ receiptBanner.classList.remove('show'); }, 12000);
@@ -2611,14 +2611,14 @@
         } else {
           save();
           render();
-          alert((data && data.message) || 'Could not save changes â€” please try again.');
+          alert((data && data.message) || 'Could not save changes — please try again.');
         }
       })
       .catch(function(){
         row.submitting = false;
         save();
         render();
-        alert('Network error â€” could not reach the shared sheet. Please check your connection and try again.');
+        alert('Network error — could not reach the shared sheet. Please check your connection and try again.');
       });
   }
 
@@ -2638,11 +2638,11 @@
           pendingSigLinks[row.id] = data.link;
           render();
         } else {
-          alert((data && data.message) || 'Could not generate a signature link â€” please try again.');
+          alert((data && data.message) || 'Could not generate a signature link — please try again.');
         }
       })
       .catch(function(){
-        alert('Network error â€” could not reach the server. Please try again.');
+        alert('Network error — could not reach the server. Please try again.');
       });
   }
 
@@ -2691,13 +2691,13 @@
           render();
         } else {
           render();
-          alert((data && data.message) || 'Could not flag this entry â€” please try again.');
+          alert((data && data.message) || 'Could not flag this entry — please try again.');
         }
       })
       .catch(function(){
         row.submitting = false;
         render();
-        alert('Network error â€” could not reach the shared sheet. Please check your connection and try again.');
+        alert('Network error — could not reach the shared sheet. Please check your connection and try again.');
       });
   }
 
@@ -2723,13 +2723,13 @@
           render();
         } else {
           render();
-          alert((data && data.message) || 'Could not retire this entry â€” please try again.');
+          alert((data && data.message) || 'Could not retire this entry — please try again.');
         }
       })
       .catch(function(){
         row.submitting = false;
         render();
-        alert('Network error â€” could not reach the shared sheet. Please check your connection and try again.');
+        alert('Network error — could not reach the shared sheet. Please check your connection and try again.');
       });
   }
 
@@ -2754,13 +2754,13 @@
           render();
         } else {
           render();
-          alert((data && data.message) || 'Could not reopen this entry â€” please try again.');
+          alert((data && data.message) || 'Could not reopen this entry — please try again.');
         }
       })
       .catch(function(){
         row.submitting = false;
         render();
-        alert('Network error â€” could not reach the shared sheet. Please check your connection and try again.');
+        alert('Network error — could not reach the shared sheet. Please check your connection and try again.');
       });
   }
 
@@ -2808,7 +2808,7 @@
     td.colSpan = 7 + signColumnCount() - 1;
 
     if(row.historyLoading){
-      td.textContent = 'Loading historyâ€¦';
+      td.textContent = 'Loading history…';
     } else if(row.historyEntries && row.historyEntries.length){
       row.historyEntries.forEach(function(e){
         var line = document.createElement('div');
@@ -2819,11 +2819,11 @@
         strong.textContent = historyActionLabel(e.action);
         head.appendChild(strong);
         head.appendChild(document.createTextNode(
-          ' by ' + (e.actorEmail || 'unknown') + ' â€” ' + new Date(e.createdAt).toLocaleString() + ' '
+          ' by ' + (e.actorEmail || 'unknown') + ' — ' + new Date(e.createdAt).toLocaleString() + ' '
         ));
         var verifiedSpan = document.createElement('span');
         verifiedSpan.className = e.verified ? 'history-verified' : 'history-unverified';
-        verifiedSpan.textContent = e.verified ? 'âœ“ verified' : 'âš  chain mismatch';
+        verifiedSpan.textContent = e.verified ? '✓ verified' : '⚠ chain mismatch';
         head.appendChild(verifiedSpan);
         line.appendChild(head);
 
@@ -2851,7 +2851,7 @@
     if(editingById[rr.id]){
       // Preserves the object identity for a row with in-progress local UI
       // state (editing, an open flag-reason box, an expanded history
-      // panel â€” see the loop that builds editingById below), but still
+      // panel — see the loop that builds editingById below), but still
       // refreshes its lifecycle status from the server so a poll doesn't
       // show a stale "Active" pill after another admin retired the row
       // out from under this session.
@@ -2991,9 +2991,9 @@
             renderDaysPanel();
             triggerAutoPrintOnce();
           })
-          .catch(function(){ /* offline â€” keep showing last known state */ });
+          .catch(function(){ /* offline — keep showing last known state */ });
       })
-      .catch(function(){ /* offline â€” keep showing last known state */ });
+      .catch(function(){ /* offline — keep showing last known state */ });
   }
 
   // The admin dashboard's Print action (see admin) opens this exact
@@ -3114,9 +3114,9 @@
       if(refreshBtn.disabled) return;
       var originalLabel = refreshBtn.textContent;
       refreshBtn.disabled = true;
-      refreshBtn.textContent = 'Refreshingâ€¦';
+      refreshBtn.textContent = 'Refreshing…';
       loadRemote().then(function(){
-        refreshBtn.textContent = 'Refreshed âœ“';
+        refreshBtn.textContent = 'Refreshed ✓';
         setTimeout(function(){
           refreshBtn.disabled = false;
           refreshBtn.textContent = originalLabel;
@@ -3157,7 +3157,7 @@
   document.getElementById('certBtn').addEventListener('click', function(){
     var own = state.rows.find(function(r){ return r.submitted && r.clientId; });
     if(!own) return;
-    var btn = this; btn.disabled = true; certMsg.className = 'rp-msg'; certMsg.textContent = 'Preparingâ€¦';
+    var btn = this; btn.disabled = true; certMsg.className = 'rp-msg'; certMsg.textContent = 'Preparing…';
     fetch(API_BASE + '/api/events/' + encodeURIComponent(eventId) + '/certificate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: own.clientId })
     }).then(function(res){ return res.json(); }).then(function(d){
@@ -3179,7 +3179,7 @@
       var li = document.createElement('li');
       li.className = 'dp-row';
       var label = document.createElement('span');
-      label.textContent = 'Day ' + (i + 1) + ' Â· ' + new Date(d.startAt).toLocaleDateString();
+      label.textContent = 'Day ' + (i + 1) + ' · ' + new Date(d.startAt).toLocaleDateString();
       var stateText = document.createElement('span');
       stateText.className = 'dp-state';
       var btn = document.createElement('button');
@@ -3262,7 +3262,7 @@
     if(!day){ rpSay('Signing is not open right now.', true); return; }
     var phone = rpPhone.value.trim();
     if(!phone){ rpSay('Enter your phone number first.', true); return; }
-    var btn = this; btn.disabled = true; rpSay('Lookingâ€¦');
+    var btn = this; btn.disabled = true; rpSay('Looking…');
     fetch(API_BASE + '/api/events/' + encodeURIComponent(eventId) + '/days/' + encodeURIComponent(day.id) + '/lookup', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(withLive({ phone: phone }))
     }).then(function(res){ return res.json(); }).then(function(data){
@@ -3304,7 +3304,7 @@
   }
   function saveDaySignature(){
     if(!hasInk){
-      alert('Please draw your signature before saving â€” the box is currently empty.');
+      alert('Please draw your signature before saving — the box is currently empty.');
       return;
     }
     if(phoneTarget && phoneTarget.dayId === dayTarget){ savePhoneCheckIn(); return; }
@@ -3407,7 +3407,7 @@
     if(dayTarget !== null){ saveDaySignature(); return; }
     if(activeRowIndex === null) return;
     if(!hasInk){
-      alert('Please draw your signature before saving â€” the box is currently empty.');
+      alert('Please draw your signature before saving — the box is currently empty.');
       return;
     }
     state.rows[activeRowIndex].sign = canvas.toDataURL('image/png');
@@ -3472,7 +3472,7 @@
     if(!own) return;
     if(!passCard.hidden){ setPassCard(false); return; }
     if(passQrLoaded){ setPassCard(true); return; }
-    passQrBtn.disabled = true; passQrBtn.textContent = 'Loadingâ€¦';
+    passQrBtn.disabled = true; passQrBtn.textContent = 'Loading…';
     fetch(API_BASE + '/api/events/' + encodeURIComponent(eventId) + '/pass-qr', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: own.clientId })
     }).then(function(res){ if(!res.ok) throw new Error('bad'); return res.blob(); }).then(function(b){
@@ -3499,7 +3499,7 @@
 
   // A fixed poll interval can't feel instant for someone actively
   // watching (e.g. another device signing in at the same event, then
-  // switching back to this tab) â€” so refetch immediately whenever this tab
+  // switching back to this tab) — so refetch immediately whenever this tab
   // regains focus, rather than making everyone poll faster just for that case.
   var lastFocusRefetch = 0;
   function refetchOnReturn(){
