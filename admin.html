@@ -286,6 +286,20 @@
   .ev-toolbar input[type=search]{ flex:1 1 240px; min-width:0; font:inherit; font-size:13px; padding:9px 11px; border:1px solid #ccc; border-radius:6px; background:#fff; color:#1a1a1a; }
   .ev-toolbar select{ width:auto; margin:0; padding:9px 10px; }
   .ev-toolbar button{ margin:0; }
+  /* Small status chip: green dot while the page is keeping itself up to date. */
+  .live-pill{ display:inline-flex; align-items:center; gap:6px; margin-left:10px; padding:3px 10px 3px 8px; border:1px solid #cfe6d8; border-radius:999px; background:#f1f9f4; color:#1f6b3b; font-size:12px; font-weight:600; line-height:1.4; letter-spacing:0; text-transform:none; vertical-align:middle; white-space:nowrap; }
+  .live-pill i{ width:7px; height:7px; border-radius:50%; background:#1f9d55; box-shadow:0 0 0 0 rgba(31,157,85,.5); animation:live-beat 2.4s ease-out infinite; }
+  .live-pill span{ font-weight:500; color:#4d7a5f; }
+  .live-pill.busy i{ animation-duration:.8s; }
+  .live-pill.paused{ border-color:#e3e3e3; background:#f6f6f6; color:#666; }
+  .live-pill.paused i{ background:#999; animation:none; }
+  .live-pill.paused span{ color:#888; }
+  .live-pill.off{ border-color:#f0d6a8; background:#fdf6e7; color:#8a5a00; }
+  .live-pill.off i{ background:#d98a00; animation:none; }
+  .live-pill.off span{ color:#8a5a00; }
+  .ev-toolbar .live-pill{ margin-left:0; }
+  @keyframes live-beat{ 70%{ box-shadow:0 0 0 7px rgba(31,157,85,0); } 100%{ box-shadow:0 0 0 0 rgba(31,157,85,0); } }
+  @media (prefers-reduced-motion: reduce){ .live-pill i{ animation:none; } }
   .ev-list{ display:flex; flex-direction:column; gap:12px; }
   .ev-card{
     display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"main side" "actions actions";
@@ -627,7 +641,7 @@
 
   <section class="view" data-view="dashboard" data-title="Dashboard">
   <div class="sheet wide">
-    <h2 class="section">At a glance</h2>
+    <h2 class="section">At a glance <span class="live-pill" data-live role="status" aria-live="off"><i></i><b>Live</b><span></span></span></h2>
     <div id="insightsWrap"><p class="empty">Loading…</p></div>
   </div>
 
@@ -651,6 +665,7 @@
         <option value="open">Sign-in open</option>
         <option value="closed">Closed</option>
       </select>
+      <span class="live-pill" data-live role="status" aria-live="off"><i></i><b>Live</b><span></span></span>
       <button id="refreshEventsBtn" type="button">Refresh</button>
     </div>
     <div id="eventsWrap" style="margin-top:14px;"></div>
@@ -2110,25 +2125,46 @@
     if(e.key === 'Escape') Array.prototype.forEach.call(document.querySelectorAll('.ev-more[open]'), function(d){ d.removeAttribute('open'); });
   });
 
-  function loadEvents(){
-    eventsWrap.innerHTML = '<p class="empty">Loading…</p>';
-    API.get('/api/admin/events').then(function(r){
+  // The list is cached with the time it was last drawn, so a quiet refresh can
+  // skip the redraw when nothing changed (and keep an open menu, a half-typed
+  // search or a running export undisturbed).
+  var eventsSig = '', eventsDrawnAt = 0;
+  function uiBusy(){
+    return !!document.querySelector('.ev-more[open], .rm-backdrop.open, .ev-list button:disabled');
+  }
+  // silent = a background refresh: no "Loading…" flash, no error banner, and no
+  // redraw unless the data actually changed.
+  function loadEvents(silent){
+    silent = silent === true;
+    if(!silent) eventsWrap.innerHTML = '<p class="empty">Loading…</p>';
+    return API.get('/api/admin/events').then(function(r){
       if(r.status !== 200 || !r.data.ok){
-        eventsWrap.innerHTML = '<p class="empty">Could not load events.</p>';
-        return;
+        if(!silent) eventsWrap.innerHTML = '<p class="empty">Could not load events.</p>';
+        return false;
       }
+      var sig = JSON.stringify(r.data.events);
+      var changed = sig !== eventsSig;
       eventsCache = r.data.events;
-      try{ localStorage.setItem('icta_admin_events_v1', JSON.stringify(r.data.events)); }catch(e){}
-      populateEventSelects();
-      renderEvents();
+      if(changed){
+        eventsSig = sig;
+        try{ localStorage.setItem('icta_admin_events_v1', sig); }catch(e){}
+      }
+      if(!silent){ populateEventSelects(); renderEvents(); eventsDrawnAt = Date.now(); return true; }
+      if(changed) populateEventSelects(true);
+      // "closes in 5d 3h" is worked out in the browser, so redraw about once a minute even when the data is the same.
+      if((changed || Date.now() - eventsDrawnAt > 60000) && !uiBusy()){ renderEvents(); eventsDrawnAt = Date.now(); }
+      return true;
     }).catch(function(){
+      if(silent) return false;
       // No signal: show the events last seen on this device so the door scanner still has its event list.
       var cached = null;
       try{ cached = JSON.parse(localStorage.getItem('icta_admin_events_v1') || 'null'); }catch(e){}
-      if(cached && cached.length){ eventsCache = cached; populateEventSelects(); renderEvents(); return; }
+      if(cached && cached.length){ eventsCache = cached; populateEventSelects(); renderEvents(); return false; }
       eventsWrap.innerHTML = '<p class="empty">Network error — could not reach the backend.</p>';
+      return false;
     });
-  }  document.getElementById('refreshEventsBtn').addEventListener('click', loadEvents);
+  }
+  document.getElementById('refreshEventsBtn').addEventListener('click', function(){ loadEvents(); });
 
   // Both go through GET /api/admin/events/:id/attendance -- scoped to this
   // admin's own county and audited server-side -- rather than reading
@@ -2791,16 +2827,17 @@
   }
 
   var meetingPeriod = 'all';
-  function loadAnalytics(){
-    API.get('/api/admin/analytics?period=' + encodeURIComponent(meetingPeriod)).then(function(r){
+  function loadAnalytics(silent){
+    silent = silent === true;
+    return API.get('/api/admin/analytics?period=' + encodeURIComponent(meetingPeriod)).then(function(r){
       if(r.status !== 200 || !r.data.ok){
-        insightsWrap.innerHTML = '<p class="empty">Could not load insights.</p>';
-        return;
+        if(!silent) insightsWrap.innerHTML = '<p class="empty">Could not load insights.</p>';
+        return false;
       }
       var d = r.data;
       var consentTotal = d.byConsent['true'] + d.byConsent['false'];
       var consentRate = pct(d.byConsent['true'], consentTotal);
-      insightsWrap.innerHTML = '<div class="stat-grid">'
+      var html = '<div class="stat-grid">'
         + meetingsTileHtml(d.meetings)
         + '<div class="stat-tile"><div class="stat-label">Attendance</div><div class="stat-value">' + (d.byStatus.ACTIVE + d.byStatus.FLAGGED_FOR_REMOVAL + d.byStatus.RETIRED) + '</div>'
           + '<div class="stat-sub">' + d.byStatus.ACTIVE + ' active · ' + d.byStatus.RETIRED + ' retired</div></div>'
@@ -2808,8 +2845,15 @@
           + '<div class="stat-sub">of ' + consentTotal + ' with an explicit answer</div></div>'
         + '</div>'
         + renderSparkbar(d.trend);
+      // Only touch the page when a number moved, so the tiles never blink.
+      if(insightsWrap.getAttribute('data-sig') !== html){
+        insightsWrap.innerHTML = html;
+        insightsWrap.setAttribute('data-sig', html);
+      }
+      return true;
     }).catch(function(){
-      insightsWrap.innerHTML = '<p class="empty">Network error — could not reach the backend.</p>';
+      if(!silent) insightsWrap.innerHTML = '<p class="empty">Network error — could not reach the backend.</p>';
+      return false;
     });
   }
 
@@ -2836,21 +2880,28 @@
     });
     if(keep && list.some(function(e){ return e.id === keep; })) sel.value = keep;
   }
-  function populateEventSelects(){
+  // quiet = keep the chart and door pickers as they are; the live loop refreshes the chart itself.
+  function populateEventSelects(quiet){
     fillEventSelect(dayChartEvent, eventsCache);
     fillEventSelect(doorEvent, eventsCache);
+    if(quiet === true) return;
     if(eventsCache.length){ loadDayChart(); fillDoorDays(); }
   }
   function findCachedEvent(id){ return eventsCache.filter(function(e){ return e.id === id; })[0]; }
 
   // --- Attendance by day (counts only) ---
   var dayChartWrap = document.getElementById('dayChartWrap');
-  function loadDayChart(){
+  function loadDayChart(silent){
+    silent = silent === true;
     var id = dayChartEvent.value;
-    if(!id) return;
-    dayChartWrap.innerHTML = '<p class="empty">Loading…</p>';
-    API.get('/api/admin/events/' + id + '/days-summary').then(function(r){
-      if(!r.data.ok){ dayChartWrap.innerHTML = '<p class="empty">Could not load this chart.</p>'; return; }
+    if(!id) return Promise.resolve(false);
+    if(!silent) dayChartWrap.innerHTML = '<p class="empty">Loading…</p>';
+    return API.get('/api/admin/events/' + id + '/days-summary').then(function(r){
+      if(id !== dayChartEvent.value) return false; // the picker moved on while this was in flight
+      if(!r.data.ok){ if(!silent) dayChartWrap.innerHTML = '<p class="empty">Could not load this chart.</p>'; return false; }
+      var sig = JSON.stringify(r.data) + '|' + id;
+      if(silent && dayChartWrap.getAttribute('data-sig') === sig) return true;
+      dayChartWrap.setAttribute('data-sig', sig);
       var ev = findCachedEvent(id);
       var reg = r.data.registered;
       if(!reg){ dayChartWrap.innerHTML = '<p class="empty">Nobody has signed in to this event yet.</p>'; return; }
@@ -2878,7 +2929,11 @@
       var note = document.createElement('p'); note.className = 'day-note';
       note.textContent = 'Darker bar: signed on the day. Lighter bar: checked in by phone number or scanned at the door. "Not yet" counts everyone registered who has no signature for that day.';
       dayChartWrap.appendChild(note);
-    }).catch(function(){ dayChartWrap.innerHTML = '<p class="empty">Network error — could not reach the backend.</p>'; });
+      return true;
+    }).catch(function(){
+      if(!silent) dayChartWrap.innerHTML = '<p class="empty">Network error — could not reach the backend.</p>';
+      return false;
+    });
   }
   dayChartEvent.addEventListener('change', loadDayChart);
 
@@ -3161,12 +3216,70 @@
     window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
   }
 
+  // --- Keep the Dashboard and Events pages current without a reload ---
+  // While one of them is on screen and the tab is visible, pull fresh numbers
+  // every 15 seconds. The tab being hidden, the device offline or another view
+  // (a form being filled in, the door scanner) all pause it, so nothing is
+  // fetched that nobody can see and no half-typed form is ever redrawn.
+  var LIVE_EVERY_MS = 15000;
+  var live = { timer: null, busy: false, last: 0, failed: 0 };
+  var livePills = Array.prototype.slice.call(document.querySelectorAll('[data-live]'));
+
+  function liveView(){ var h = location.hash.replace('#', ''); return h === 'events' ? 'events' : (h === 'dashboard' || h === '') ? 'dashboard' : ''; }
+  function liveCanRun(){ return !document.hidden && navigator.onLine !== false && !!liveView(); }
+
+  function paintLive(){
+    var state = '', note = '';
+    if(!liveView()){ return; }
+    if(document.hidden){ state = 'paused'; note = 'paused'; }
+    else if(navigator.onLine === false || live.failed >= 2){ state = 'off'; note = navigator.onLine === false ? 'offline' : 'reconnecting'; }
+    else if(live.busy){ state = 'busy'; note = 'updating'; }
+    else if(live.last){
+      var s = Math.max(0, Math.round((Date.now() - live.last) / 1000));
+      note = s < 5 ? 'just now' : s < 60 ? s + 's ago' : Math.floor(s / 60) + ' min ago';
+    }
+    livePills.forEach(function(p){
+      p.className = 'live-pill' + (state ? ' ' + state : '');
+      p.lastChild.textContent = note;
+      p.title = 'This page refreshes itself every ' + (LIVE_EVERY_MS / 1000) + ' seconds while it is open.';
+    });
+  }
+
+  function liveRefresh(){
+    if(live.busy || !liveCanRun()) { paintLive(); return Promise.resolve(); }
+    live.busy = true; paintLive();
+    var jobs = liveView() === 'events'
+      ? [loadEvents(true)]
+      : [loadAnalytics(true), loadEvents(true).then(function(ok){ return ok === false ? false : loadDayChart(true); })];
+    return Promise.all(jobs).then(function(res){
+      var ok = res.every(function(x){ return x !== false; });
+      live.failed = ok ? 0 : live.failed + 1;
+      if(ok) live.last = Date.now();
+    }).catch(function(){ live.failed++; }).then(function(){ live.busy = false; paintLive(); });
+  }
+
+  function liveStart(){
+    if(live.timer) return;
+    live.timer = setInterval(function(){
+      if(liveCanRun() && Date.now() - live.last >= LIVE_EVERY_MS - 500) liveRefresh(); else paintLive();
+    }, 5000);
+  }
+  // Coming back to the tab, regaining signal or opening one of these pages refreshes straight away
+  // instead of waiting for the next beat.
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) liveRefresh(); else paintLive(); });
+  window.addEventListener('online', function(){ live.failed = 0; liveRefresh(); });
+  window.addEventListener('offline', paintLive);
+  window.addEventListener('focus', function(){ if(Date.now() - live.last > 5000) liveRefresh(); });
+  window.addEventListener('hashchange', function(){ if(liveView() && Date.now() - live.last > 3000) liveRefresh(); else paintLive(); });
+  // A save, delete or edit elsewhere on the page reloads the list itself; keep the beat in step with it.
+  document.getElementById('refreshEventsBtn').addEventListener('click', function(){ live.last = Date.now(); });
+
   requireSession().then(function(user){
     if(!user) return;
     showView(location.hash.replace('#', ''));
-    loadEvents();
+    Promise.all([loadEvents(), loadAnalytics()]).then(function(){ live.last = Date.now(); paintLive(); });
     loadAudit();
-    loadAnalytics();
+    liveStart();
   });
 })();
 </script>
