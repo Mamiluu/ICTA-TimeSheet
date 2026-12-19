@@ -120,8 +120,8 @@ export function requireEventFields(body) {
   return { name, description, startAt, endAt, timezone, locationType, address, latitude, longitude, meetingLink, certificatesEnabled, geoCheck, geoRadiusM, liveCode, requestedGeo: body.geoCheck === true, missing };
 }
 
-// How far back an edit may move an event's start (an event that was set up late).
-const BACKDATE_MAX_DAYS = 14;
+// How far back an event may start: an edit that moves it earlier, or a new event recorded after it took place.
+const BACKDATE_MAX_DAYS = 30;
 
 export function validateEventFields(f) {
   if (f.missing.length) {
@@ -257,8 +257,20 @@ adminRouter.post('/events', ah(async (req, res) => {
   let letter = await pickLetterhead(req.user, req.body.letterheadUnitId);
   if (letter.error) return res.status(400).json({ ok: false, error: 'INVALID_LETTERHEAD', message: letter.error });
   if (letter.value === undefined) letter = { value: (await letterheadChoices(req.user)).defaultId };
+  // An event that already happened and was never set up: it can be recorded after the fact, a limited
+  // way back and with a reason that goes into the activity log. Payment sheets are never back-dated.
+  let backdateReason = null;
   if (startAt.getTime() < Date.now()) {
-    return res.status(400).json({ ok: false, error: 'PAST_DATE', message: 'Event start can\'t be in the past.' });
+    if (kind === 'DUTY_ROLL') {
+      return res.status(400).json({ ok: false, error: 'PAST_DATE', message: 'A payment sheet can\'t start in the past.' });
+    }
+    if (startAt.getTime() < Date.now() - BACKDATE_MAX_DAYS * 86400000) {
+      return res.status(400).json({ ok: false, error: 'BACKDATE_TOO_FAR', message: `An event can be recorded after the fact up to ${BACKDATE_MAX_DAYS} days back.` });
+    }
+    backdateReason = String(req.body.backdateReason || '').trim().slice(0, 300);
+    if (backdateReason.length < 5) {
+      return res.status(400).json({ ok: false, error: 'BACKDATE_REASON', message: 'Say why this event is being recorded after it took place.' });
+    }
   }
 
   const event = await prisma.event.create({
@@ -273,11 +285,11 @@ adminRouter.post('/events', ah(async (req, res) => {
   });
   await writeAudit({
     actorId: req.user.id, action: 'EVENT_CREATE', targetType: 'Event', targetId: event.id,
-    metadata: { name: f.name, kind, ...(kind === 'DUTY_ROLL' ? { authorisedBy: authority.authorisedBy, authorityRef: authority.authorityRef } : {}), startAt, endAt, dayCount: days.length, timezone: f.timezone, locationType: f.locationType, address: f.address, meetingLink: f.meetingLink },
+    metadata: { name: f.name, kind, ...(kind === 'DUTY_ROLL' ? { authorisedBy: authority.authorisedBy, authorityRef: authority.authorityRef } : {}), startAt, endAt, dayCount: days.length, timezone: f.timezone, locationType: f.locationType, address: f.address, meetingLink: f.meetingLink, ...(backdateReason ? { recordedAfterTheFact: true, backdateReason } : {}) },
     req
   });
 
-  res.json({ ok: true, event: publicEvent(event, 0) });
+  res.json({ ok: true, event: { ...publicEvent(event, 0), recordedAfterTheFact: !!backdateReason } });
 }));
 
 // Helper function to find an event by ID and ensure it was created by the
@@ -431,8 +443,9 @@ adminRouter.post('/events/:id/import', ah(async (req, res) => {
 
   let day = days.length === 1 ? days[0] : null;
   if (days.length > 1) {
-    day = days.find((d) => d.id === dayId) || null;
-    if (!day) return res.status(400).json({ ok: false, error: 'DAY_REQUIRED', message: 'This event runs over several days. Choose which day these people attended.' });
+    // "ALL": the list is of people who attended every day (the usual case for a workshop recorded afterwards).
+    day = dayId === 'ALL' ? days : days.find((d) => d.id === dayId) || null;
+    if (!day) return res.status(400).json({ ok: false, error: 'DAY_REQUIRED', message: 'This event runs over several days. Choose which day these people attended, or all of them.' });
   }
   // The organiser's confirmation that these people agreed to photos/video; the screen sends it ticked.
   const consent = req.body.consent !== false;
@@ -443,7 +456,7 @@ adminRouter.post('/events/:id/import', ah(async (req, res) => {
       action: 'EVENT_ATTENDANCE_IMPORTED',
       targetType: 'Event',
       targetId: event.id,
-      metadata: { source: String(fileName).slice(0, 120), added, skipped: plan.skipped.length, failed: failed.length, photoVideoConsentConfirmed: consent },
+      metadata: { source: String(fileName).slice(0, 120), added, skipped: plan.skipped.length, failed: failed.length, photoVideoConsentConfirmed: consent, days: Array.isArray(day) ? 'all' : day ? day.position : 0 },
       req
     });
   }

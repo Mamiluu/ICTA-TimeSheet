@@ -286,6 +286,10 @@
   .ev-toolbar input[type=search]{ flex:1 1 240px; min-width:0; font:inherit; font-size:13px; padding:9px 11px; border:1px solid #ccc; border-radius:6px; background:#fff; color:#1a1a1a; }
   .ev-toolbar select{ width:auto; margin:0; padding:9px 10px; }
   .ev-toolbar button{ margin:0; }
+  .result-past{ margin-top:16px; padding:14px 16px; border:1px solid #f0d49a; border-left:4px solid #d98a00; border-radius:10px; background:#fffaf0; }
+  .result-past[hidden]{ display:none; }
+  .result-past p{ margin:6px 0 12px; font-size:.9rem; color:#5c4a24; }
+  .result-past button{ margin:0; }
   /* Small status chip: green dot while the page is keeping itself up to date. */
   .live-pill{ display:inline-flex; align-items:center; gap:6px; margin-left:10px; padding:3px 10px 3px 8px; border:1px solid #cfe6d8; border-radius:999px; background:#f1f9f4; color:#1f6b3b; font-size:12px; font-weight:600; line-height:1.4; letter-spacing:0; text-transform:none; vertical-align:middle; white-space:nowrap; }
   .live-pill i{ width:7px; height:7px; border-radius:50%; background:#1f9d55; box-shadow:0 0 0 0 rgba(31,157,85,.5); animation:live-beat 2.4s ease-out infinite; }
@@ -497,9 +501,9 @@
       </div>
     </div>
 
-    <!-- Shown only when an edit moves the start back to a day that has already begun. -->
+    <!-- Shown when an edit moves the start back to a day that has already begun, or a new event starts in the past. -->
     <div id="backdateBox" class="backdate" hidden>
-      <p class="backdate-head">Back-dating this event <small id="backdateSpan"></small></p>
+      <p class="backdate-head"><span id="backdateHead">Back-dating this event</span> <small id="backdateSpan"></small></p>
       <p id="backdateText"></p>
       <div class="backdate-why" id="backdateWhy">
         <button type="button">It was created late</button>
@@ -633,6 +637,11 @@
           <button id="openLinkBtn">Open</button>
         </div>
         <img class="qr" id="resultQr" width="180" height="180" alt="QR code for event link">
+      </div>
+      <div id="resultPast" class="result-past" hidden>
+        <strong>This event has already taken place.</strong>
+        <p>Add the people who attended from your list (Excel or CSV with their names, organisation and contacts). Each one is marked present for the days you choose, with initials in place of a signature, and the import is recorded in the activity log.</p>
+        <button type="button" class="primary" id="importPastBtn">Upload the attendee list</button>
       </div>
     </div>
   </div>
@@ -1110,14 +1119,16 @@
   function hideCreateResult(){
     createResult.classList.remove('open');
     document.getElementById('resultLive').hidden = true; document.getElementById('resultPlain').hidden = false;
+    document.getElementById('resultPast').hidden = true;
     resultLink.value = '';
     resultQr.src = '';
     lastCreatedEventSlug = null;
   }
 
-  // How many days back an edit may start (an event created late). Creating a new event never goes back.
-  var BACKDATE_MAX_DAYS = 14;
-  function backDaysNow(){ return editingEventId ? BACKDATE_MAX_DAYS : 0; }
+  // How many days back an event may start: one set up late, or one that already took place and is being
+  // recorded afterwards. A payment sheet is the exception, it can never start in the past.
+  var BACKDATE_MAX_DAYS = 30;
+  function backDaysNow(){ return (editingEventId || eventKind !== 'DUTY_ROLL') ? BACKDATE_MAX_DAYS : 0; }
   createDatePicker(newStartDateDisplay, newStartDate, backDaysNow);
   createDatePicker(newEndDateDisplay, newEndDate, backDaysNow);
 
@@ -1597,20 +1608,37 @@
   // Editing an event so it starts earlier than it did, on a day that has already begun: a back-dated start.
   var originalStartMs = null;
   var backdateBox = document.getElementById('backdateBox'), backdateReason = document.getElementById('backdateReason');
+  // True for an edit that pulls the start earlier, and for a new event whose start is already behind us
+  // (an event that took place and was never set up). Both need a reason for the activity log.
   function startMovedBack(){
-    if(!editingEventId || originalStartMs === null || !newStartDate.value || !newStartTime.value) return false;
+    if(eventKind === 'DUTY_ROLL' && !editingEventId) return false;
+    if(!newStartDate.value || !newStartTime.value) return false;
+    if(editingEventId && originalStartMs === null) return false;
     var sp = parseIso(newStartDate.value), st = newStartTime.value.split(':');
     var ms = Date.parse(zonedTimeToUtcIso(sp.y, sp.m, sp.d, +st[0], +st[1], newTimezone.value));
-    return ms < Date.now() && ms < originalStartMs;
+    return ms < Date.now() && (!editingEventId || ms < originalStartMs);
   }
+  var BACKDATE_CHIPS = {
+    edit: ['It was created late', 'The date was entered wrongly', 'The event started earlier than planned'],
+    create: ['The event took place but was never created', 'Recording attendance from a paper or Excel list', 'The date was missed when setting up']
+  };
   function syncBackdate(){
     var on = startMovedBack();
     backdateBox.hidden = !on;
     if(!on) return;
+    var mode = editingEventId ? 'edit' : 'create';
+    if(backdateBox.getAttribute('data-mode') !== mode){
+      backdateBox.setAttribute('data-mode', mode);
+      document.getElementById('backdateHead').textContent = mode === 'create' ? 'Recording an event that already took place' : 'Back-dating this event';
+      backdateReason.placeholder = mode === 'create' ? 'Why is this being recorded afterwards? (kept in the activity log)' : 'Why is the start being moved back? (kept in the activity log)';
+      Array.prototype.forEach.call(document.querySelectorAll('#backdateWhy button'), function(b, i){ b.textContent = BACKDATE_CHIPS[mode][i]; });
+    }
     var sp = parseIso(newStartDate.value), t = todayParts();
     var days = Math.round((new Date(t.y, t.m, t.d) - new Date(sp.y, sp.m, sp.d)) / 86400000);
     document.getElementById('backdateSpan').textContent = days <= 0 ? 'earlier today' : days + (days === 1 ? ' day' : ' days') + ' before today';
-    document.getElementById('backdateText').textContent = 'The event will start on ' + formatDisplayParts(sp.y, sp.m, sp.d) + '. People can sign for that day straight away, and the change is kept in the activity log with your reason.';
+    document.getElementById('backdateText').textContent = mode === 'create'
+      ? 'The event starts on ' + formatDisplayParts(sp.y, sp.m, sp.d) + '. Once it is created you can upload the attendee list straight away, and everyone on it is marked present for the days you choose. The reason is kept in the activity log.'
+      : 'The event will start on ' + formatDisplayParts(sp.y, sp.m, sp.d) + '. People can sign for that day straight away, and the change is kept in the activity log with your reason.';
   }
   Array.prototype.forEach.call(document.querySelectorAll('#backdateWhy button'), function(b){
     b.addEventListener('click', function(){ backdateReason.value = b.textContent; refreshCreateBtnState(); });
@@ -1904,6 +1932,7 @@
         lastCreatedEventId = r.data.event.id;
         document.getElementById('resultLive').hidden = !r.data.event.liveCode;
         document.getElementById('resultPlain').hidden = !!r.data.event.liveCode;
+        document.getElementById('resultPast').hidden = !r.data.event.recordedAfterTheFact;
         createResult.classList.add('open');
         maybeSaveVenueTemplate();
       }
@@ -1926,6 +1955,11 @@
   });
   document.getElementById('openLiveBtn').addEventListener('click', function(){
     if(lastCreatedEventId) window.open('live?event=' + encodeURIComponent(lastCreatedEventId), '_blank');
+  });
+  // An event recorded after it took place: straight from creating it to adding the people who were there.
+  document.getElementById('importPastBtn').addEventListener('click', function(){
+    if(!lastCreatedEventId) return;
+    openImportModal(findCachedEvent(lastCreatedEventId) || { id: lastCreatedEventId, name: 'this event' });
   });
   document.getElementById('openScreensBtn').addEventListener('click', function(){
     if(lastCreatedEventId) openScreensModal({ id: lastCreatedEventId });
@@ -2622,6 +2656,8 @@
     if(n && imPlan.days.length){
       var d = imMk('div', 'im-day'); d.appendChild(imMk('label', '', 'They attended'));
       var sel = imMk('select'); sel.id = 'imDay';
+      // Everyone on one list who was there throughout: marked present for every day in a single pass.
+      var all = imMk('option', '', 'All ' + imPlan.days.length + ' days'); all.value = 'ALL'; sel.appendChild(all);
       imPlan.days.forEach(function(day, i){ var o = imMk('option', '', 'Day ' + (i + 1) + ' — ' + new Date(day.startAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })); o.value = day.id; sel.appendChild(o); });
       d.appendChild(sel); imReview.appendChild(d);
     }

@@ -139,6 +139,8 @@ export async function planImport(eventId, sheet) {
 export async function insertImport(eventId, day, toAdd, { consent = true } = {}) {
   let added = 0;
   const failed = [];
+  // One day, several days (a list for an event everyone attended in full) or none.
+  const dayList = Array.isArray(day) ? day : day ? [day] : [];
   for (const r of toAdd) {
     const signature = initialsSignature(initialsFor(r.name));
     try {
@@ -156,7 +158,7 @@ export async function insertImport(eventId, day, toAdd, { consent = true } = {})
           signature,
           isImportedSignature: true,
           photoVideoConsent: consent ? true : null,
-          ...(day ? { daySignatures: { create: { dayId: day.id, signature, isImportedSignature: true } } } : {})
+          ...(dayList.length ? { daySignatures: { create: dayList.map((d) => ({ dayId: d.id, signature, isImportedSignature: true })) } } : {})
         }
       });
       added++;
