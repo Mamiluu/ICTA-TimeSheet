@@ -19,7 +19,7 @@ import { sendAttendanceConfirmationEmail } from '../lib/mailer.js';
 import { logger } from '../lib/logger.js';
 import { setOrgCookie, ORG_COOKIE_NAME } from '../lib/session.js';
 import { resolveBrand, DEFAULT_ORG_SLUG, monogramSvg, brandFromOrg, brandForEvent, emailBrand } from '../lib/brand.js';
-import { dayIsOpen, dayOpensAt, dayClosesAt, ensureFirstDay, pickSigningDay, anchorDayFor } from '../lib/days.js';
+import { dayIsOpen, dayOpensAt, dayClosesAt, ensureFirstDay, pickSigningDay, anchorDayFor, withCatchUp, eventLinkClosesAt } from '../lib/days.js';
 import { geoStatusFor } from '../lib/geo.js';
 import { liveCheck, makeProof, shortCodeIsValid, LIVE_REFUSAL } from '../lib/liveCode.js';
 import { maskName } from '../lib/mask.js';
@@ -190,8 +190,9 @@ function ownRow(r) {
 // the event is created (no lower bound), it just keeps counting the
 // close-by point from the event's actual end time, not from whenever the
 // admin happened to set it up.
+// (An event recorded after it took place gets a few days from its creation instead; see eventLinkClosesAt.)
 function linkClosesAt(event) {
-  return new Date(event.endAt.getTime() + EVENT_LINK_VISIBILITY_MS);
+  return eventLinkClosesAt(event, EVENT_LINK_VISIBILITY_MS);
 }
 
 function isLinkExpired(event) {
@@ -379,7 +380,7 @@ publicRouter.get('/events/:slug', ah(async (req, res) => {
   res.json({
     ok: true,
     event: publicEventMeta(event),
-    days: days.map((d) => ({
+    days: withCatchUp(days, event).map((d) => ({
       id: d.id,
       position: d.position,
       startAt: d.startAt,
@@ -760,7 +761,16 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
 
   // A new person signs the day they actually arrived on, not always day 1.
   await ensureFirstDay(event);
-  const signingDay = pickSigningDay(await prisma.eventDay.findMany({ where: { eventId: event.id }, orderBy: { position: 'asc' } }));
+  const allDays = withCatchUp(await prisma.eventDay.findMany({ where: { eventId: event.id }, orderBy: { position: 'asc' } }), event);
+  let signingDays = [pickSigningDay(allDays)];
+  // Several days at once: an event recorded after it took place has every day open together, and the
+  // person was there for more than one. Only days that are open right now can be chosen.
+  if (Array.isArray(req.body.dayIds) && req.body.dayIds.length) {
+    const wanted = new Set(req.body.dayIds.map(String));
+    const picked = allDays.filter((d) => wanted.has(d.id) && dayIsOpen(d));
+    if (!picked.length) return res.json({ ok: false, error: 'DAY_NOT_OPEN', message: 'Signing for those days is not open right now.' });
+    signingDays = picked;
+  }
   const signature = String(req.body.signature || '');
 
   try {
@@ -776,11 +786,12 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
         phoneNormalized,
         signature,
         photoVideoConsent: req.body.photoVideoConsent,
-        daySignatures: { create: { dayId: signingDay.id, signature, ...geoFields(event, req.body.location) } }
+        daySignatures: { create: signingDays.map((d) => ({ dayId: d.id, signature, ...geoFields(event, req.body.location) })) }
       }
     });
     const dayCount = await prisma.eventDay.count({ where: { eventId: event.id } });
-    sendConfirmationIfEmailed(row, event, signingDay, dayCount);
+    // One receipt naming the day, or, for several at once, the whole span.
+    sendConfirmationIfEmailed(row, event, signingDays.length > 1 ? null : signingDays[0], dayCount);
     return res.json({ ok: true, id: row.id });
   } catch (err) {
     // One phone/email = one attendee per event, enforced by the DB unique
@@ -810,8 +821,9 @@ publicRouter.post('/events/:slug/days/:dayId/signatures', attendanceLimiter, ah(
     return res.json({ ok: false, error: 'LINK_EXPIRED', message: 'Sign-in for this event has closed.' });
   }
 
-  const day = await prisma.eventDay.findFirst({ where: { id: req.params.dayId, eventId: event.id } });
-  if (!day) return res.json({ ok: false, error: 'UNKNOWN_DAY', message: 'That day is not part of this event.' });
+  const dayRow = await prisma.eventDay.findFirst({ where: { id: req.params.dayId, eventId: event.id } });
+  if (!dayRow) return res.json({ ok: false, error: 'UNKNOWN_DAY', message: 'That day is not part of this event.' });
+  const day = withCatchUp([dayRow], event)[0];
   const live = liveRefusal(event, req);
   if (live) return res.json(live);
 
@@ -893,8 +905,9 @@ async function findForPhoneCheckIn(req) {
   if (event.kind === 'DUTY_ROLL' && event.dutyStage !== 'OPEN') {
     return { error: { ok: false, error: 'SHEET_SUBMITTED', message: 'This payment sheet has been submitted, so signing is closed. Contact the organiser.' } };
   }
-  const day = await prisma.eventDay.findFirst({ where: { id: req.params.dayId, eventId: event.id } });
-  if (!day) return { error: { ok: false, error: 'UNKNOWN_DAY', message: 'That day is not part of this event.' } };
+  const dayRow = await prisma.eventDay.findFirst({ where: { id: req.params.dayId, eventId: event.id } });
+  if (!dayRow) return { error: { ok: false, error: 'UNKNOWN_DAY', message: 'That day is not part of this event.' } };
+  const day = withCatchUp([dayRow], event)[0];
   const live = liveRefusal(event, req);
   if (live) return { error: live };
   if (!dayIsOpen(day)) {

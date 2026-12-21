@@ -9,7 +9,7 @@ import { newSealCode, digestOf, buildDaySnapshot, buildEventSnapshot } from '../
 import { eventSlugId, isValidMeetingLink, isValidEmailShape, normalizeEmail } from '../lib/normalize.js';
 import { isValidTimeZone, formatInZone } from '../lib/timezone.js';
 import { ah } from '../lib/asyncHandler.js';
-import { resolveSchedule, dayClosesAt, REOPEN_DEFAULT_HOURS, REOPEN_MAX_HOURS } from '../lib/days.js';
+import { resolveSchedule, dayClosesAt, withCatchUp, eventLinkClosesAt, REOPEN_DEFAULT_HOURS, REOPEN_MAX_HOURS } from '../lib/days.js';
 import { GEO_RADIUS_CHOICES, GEO_DEFAULT_RADIUS_M, validPoint } from '../lib/geo.js';
 import { EVENT_LINK_VISIBILITY_MS } from '../lib/constants.js';
 import { bucketByDay, countsByKey, summarizeDays, meetingMix } from '../lib/analytics.js';
@@ -71,7 +71,7 @@ function publicEvent(ev, count) {
     // without duplicating that logic client-side. Anchored to the event's
     // own endAt now, not a parsed date string -- see the matching comment
     // in public.js.
-    linkClosesAt: new Date(ev.endAt.getTime() + EVENT_LINK_VISIBILITY_MS),
+    linkClosesAt: eventLinkClosesAt(ev, EVENT_LINK_VISIBILITY_MS),
     count: count ?? undefined
   };
 }
@@ -158,7 +158,7 @@ adminRouter.get('/events', ah(async (req, res) => {
       days: { orderBy: { position: 'asc' }, select: { id: true, position: true, startAt: true, endAt: true, reopenedUntil: true, place: true } }
     }
   });
-  res.json({ ok: true, events: events.map((ev) => ({ ...publicEvent(ev, ev._count.attendance), days: ev.days })) });
+  res.json({ ok: true, events: events.map((ev) => ({ ...publicEvent(ev, ev._count.attendance), days: withCatchUp(ev.days, ev) })) });
 }));
 
 // Aggregate-only: counts and day buckets, never a list of who's in them --
