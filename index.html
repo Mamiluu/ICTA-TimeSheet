@@ -516,6 +516,7 @@
   .days-panel .dp-state{ font-size:12px; opacity:.8; }
   .days-panel .dp-btn{ font:inherit; padding:6px 12px; border:1px solid var(--ink); background:var(--paper); color:var(--ink); cursor:pointer; }
   .days-panel .rp-form, .days-panel .rp-confirm{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:6px; }
+  .days-panel .rp-form select{ font:inherit; padding:6px 9px; border:1px solid var(--ink); background:var(--paper); color:var(--ink); }
   .days-panel .rp-form input{ font:inherit; padding:6px 9px; border:1px solid var(--ink); background:var(--paper); color:var(--ink); min-width:190px; }
   .pass-card{ display:flex; gap:16px; align-items:center; margin-top:12px; padding:12px 14px; max-width:480px; border:1px dashed var(--ink); background:var(--paper); }
   .pass-card[hidden]{ display:none; }
@@ -959,6 +960,7 @@
     <div class="dp-title">Registered on another day or device?</div>
     <div class="dp-sub" id="returningSub">Enter the phone number you registered with to sign today.</div>
     <div class="rp-form" id="rpForm">
+      <select id="rpDay" aria-label="Day to sign" style="display:none;"></select>
       <input type="tel" id="rpPhone" placeholder="e.g. 0712 345 678 or +44 7911 123456" autocomplete="tel" inputmode="tel">
       <button type="button" class="dp-btn" id="rpFindBtn">Find my entry</button>
     </div>
@@ -1771,6 +1773,21 @@
         sb.addEventListener('click', function(){ openDaySignature(d.id); });
 
         td.appendChild(sb);
+
+      } else if(isAdmin && d.open && row.id && row.phone && row.status !== 'RETIRED'){
+
+        // The organiser's own screen, handed to the person: records this day by their registered phone
+        // number (the same check-in a person uses from another phone), marked with the phone tag.
+        var ab = document.createElement('button');
+
+        ab.type = 'button'; ab.textContent = 'Sign'; ab.title = 'Hand the device to ' + (row.name || 'this person') + ' to sign day ' + (i + 1);
+
+        ab.addEventListener('click', function(){
+          phoneTarget = { dayId: d.id, phone: row.phone, position: i + 1 };
+          openDaySignature(d.id);
+        });
+
+        td.appendChild(ab);
 
       } else {
 
@@ -3272,8 +3289,15 @@
   var rpForm = document.getElementById('rpForm');
   var rpConfirm = document.getElementById('rpConfirm');
 
+  // The day being signed here: the latest open one, or, when several are open together (an event recorded
+  // after it took place), whichever the person picked from the list.
+  var rpDay = document.getElementById('rpDay');
   function openDayNow(){
     var open = eventDays.filter(function(d){ return d.open; });
+    if(open.length > 1 && rpDay && rpDay.value){
+      var chosen = open.filter(function(d){ return d.id === rpDay.value; })[0];
+      if(chosen) return chosen;
+    }
     return open.length ? open[open.length - 1] : null;
   }
   function rpSay(text, isErr){
@@ -3294,8 +3318,26 @@
       return;
     }
     returningPanel.style.display = 'block';
-    var n = eventDays.indexOf(day) + 1;
-    document.getElementById('returningSub').textContent = 'Day ' + n + ' is open. If you already registered on an earlier day, or on another phone, enter that phone number to sign today.';
+    var open = eventDays.filter(function(d){ return d.open; });
+    var sub = document.getElementById('returningSub');
+    if(open.length > 1){
+      // Several days are open together: say so, and let the person pick the day they are signing.
+      var keep = rpDay.value;
+      rpDay.textContent = '';
+      open.forEach(function(d){
+        var o = document.createElement('option');
+        o.value = d.id;
+        o.textContent = 'Day ' + (eventDays.indexOf(d) + 1) + ' · ' + dayHeadDate(d);
+        rpDay.appendChild(o);
+      });
+      rpDay.value = open.some(function(d){ return d.id === keep; }) ? keep : open[0].id;
+      rpDay.style.display = '';
+      sub.textContent = 'Days ' + open.map(function(d){ return eventDays.indexOf(d) + 1; }).join(', ') + ' are open. Enter the phone number you registered with, choose the day, and sign. Repeat for each day you attended.';
+    } else {
+      rpDay.style.display = 'none';
+      var n = eventDays.indexOf(day) + 1;
+      sub.textContent = 'Day ' + n + ' is open. If you already registered on an earlier day, or on another phone, enter that phone number to sign today.';
+    }
   }
 
   document.getElementById('rpFindBtn').addEventListener('click', function(){
@@ -3338,6 +3380,8 @@
         rpReset();
         rpPhone.value = '';
         rpSay('Day ' + target.position + ' recorded. A receipt has been sent to the email you registered with.');
+        // The organiser's sheet shows the new signature straight away.
+        if(isAdmin) loadRemote();
         return;
       }
       alert((data && data.message) || 'This could not be recorded right now.');
