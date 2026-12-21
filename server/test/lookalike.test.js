@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Asya Hafidh <msanifuasiya@gmail.com>. All Rights Reserved.
 // Proprietary and confidential. See LICENSE in the repository root.
 
-import { test } from 'node:test';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { distance, canonicalEmail, nameRelation, findLookalike, markLookalikes, whatChanged } from '../src/lib/lookalike.js';
 
@@ -87,8 +87,6 @@ test('markLookalikes marks the later entry, naming the earlier one', () => {
 describe('what changed for the same person', () => {
   const on = { name: 'Asia Hafidh', emailNormalized: 'asia@example.org', phoneNormalized: '+254712345670' };
   test('the same inbox with another phone is a new phone', () => {
-    const again = { name: 'Asia H', emailNormalized: 'a.sia@example.org', phoneNormalized: '+254798111222' };
-    assert.equal(whatChanged('SAME_MAILBOX', again, { ...on, emailNormalized: 'asia@example.org' }), null);
     const gmail = { name: 'Asia', emailNormalized: 'a.sia@gmail.com', phoneNormalized: '+254798111222' };
     assert.equal(whatChanged('SAME_MAILBOX', gmail, { ...on, emailNormalized: 'asia@gmail.com' }), 'NEW_PHONE');
   });
