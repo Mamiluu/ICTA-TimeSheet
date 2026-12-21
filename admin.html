@@ -286,6 +286,13 @@
   .ev-toolbar input[type=search]{ flex:1 1 240px; min-width:0; font:inherit; font-size:13px; padding:9px 11px; border:1px solid #ccc; border-radius:6px; background:#fff; color:#1a1a1a; }
   .ev-toolbar select{ width:auto; margin:0; padding:9px 10px; }
   .ev-toolbar button{ margin:0; }
+  .det-presets{ display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 10px; }
+  .det-presets button{ border:1px solid #d6d6d6; background:#fff; color:#333; border-radius:99px; padding:4px 12px; font:inherit; font-size:.82rem; cursor:pointer; margin:0; }
+  .det-presets button:hover{ background:#f4f4f4; }
+  .det-presets button.on{ border-color:var(--accent, #c8102e); background:#fdeef0; color:#8a0f22; font-weight:600; }
+  .im-paste{ margin-top:14px; border-top:1px solid #e6e6e6; padding-top:10px; }
+  .im-paste summary{ cursor:pointer; font-weight:600; font-size:.92rem; }
+  .im-paste textarea{ width:100%; box-sizing:border-box; font:inherit; font-size:.88rem; padding:8px 10px; border:1px solid #ccc; border-radius:6px; resize:vertical; margin:6px 0; }
   .result-past{ margin-top:16px; padding:14px 16px; border:1px solid #f0d49a; border-left:4px solid #d98a00; border-radius:10px; background:#fffaf0; }
   .result-past[hidden]{ display:none; }
   .result-past p{ margin:6px 0 12px; font-size:.9rem; color:#5c4a24; }
@@ -588,6 +595,11 @@
     <div class="geo-box" id="detailsCard">
       <p class="det-title">What people fill in</p>
       <p class="det-sub">Some people would rather not share a phone number on a sheet others can read. Choose what you really need.</p>
+      <div class="det-presets" id="detPresets" role="group" aria-label="Quick choices">
+        <button type="button" data-preset="full">Full details</button>
+        <button type="button" data-preset="private">Privacy-friendly</button>
+        <button type="button" data-preset="light">Light</button>
+      </div>
       <div class="det-row"><span>Full name</span><span class="det-fixed">Always needed</span></div>
       <div class="det-row"><span>Phone number</span><div class="loctype-toggle" data-detail="phone"><button type="button" data-v="req" class="active">Required</button><button type="button" data-v="opt">Optional</button></div></div>
       <div class="det-row"><span>Email address</span><div class="loctype-toggle" data-detail="email"><button type="button" data-v="req" class="active">Required</button><button type="button" data-v="opt">Optional</button></div></div>
@@ -787,6 +799,12 @@
         or drop it here
       </label>
       <p class="im-cols">The first row must be headings. We look for <b>Full name</b>, <b>Phone number</b>, <b>Email address</b> and <b>Organisation</b> (name and phone are needed; the order does not matter). Other columns are ignored.</p>
+      <details class="im-paste">
+        <summary>No spreadsheet? Type or paste the names instead</summary>
+        <p class="im-cols">One person per line, in this order: <b>Name, Phone, Email, Organisation</b>. Separate them with commas (or paste straight from Excel). Leave a part empty where it is optional, for example <i>Jane Wanjiru,,jane@example.org,ICTA</i>.</p>
+        <textarea id="imPaste" rows="6" spellcheck="false" placeholder="Jane Wanjiru, 0712 345 678, jane@example.org, ICTA&#10;Peter Otieno, +256 772 123 456, , Ministry of ICT"></textarea>
+        <button type="button" id="imPasteGo">Review this list</button>
+      </details>
     </div>
     <div id="imReview" style="display:none;"></div>
     <p class="error" id="imError" style="display:none;"></p>
@@ -1213,6 +1231,13 @@
     }
     Array.prototype.forEach.call(phoneT.querySelectorAll('button'), function(b){ b.disabled = invitedBox.checked; });
     var opt = optionalFieldsNow(), msg = '';
+    // Light up the quick choice that matches what is set now (none when it is a custom mix).
+    var matches = { full: [], private: ['phone'], light: ['phone', 'email', 'org'] };
+    Array.prototype.forEach.call(document.querySelectorAll('#detPresets button'), function(b){
+      var want = matches[b.getAttribute('data-preset')];
+      b.classList.toggle('on', want.length === opt.length && want.every(function(f){ return opt.indexOf(f) !== -1; }));
+      b.disabled = invitedBox.checked && want.indexOf('phone') !== -1;
+    });
     if(invitedBox.checked) msg = 'Phone stays required: it is how each person is matched to your list. Add the list from the event\u2019s More menu once it is saved.';
     else if(opt.indexOf('phone') !== -1 && opt.indexOf('email') !== -1) msg = 'People will have to give at least a phone number or an email address, so you can reach them.';
     else if(opt.indexOf('phone') !== -1) msg = 'People can sign without a phone number. They are still told apart by name and email.';
@@ -1228,6 +1253,15 @@
     });
   });
   invitedBox.addEventListener('change', syncDetails);
+  // The form opens privacy-friendly; picking an event to edit loads its own saved choice instead.
+  setOptionalFields(['phone']);
+  Array.prototype.forEach.call(document.querySelectorAll('#detPresets button'), function(b){
+    b.addEventListener('click', function(){
+      if(b.disabled) return;
+      // "Light" leaves phone and email both optional; the form and the server still ask for at least one of them.
+      setOptionalFields({ full: [], private: ['phone'], light: ['phone', 'email', 'org'] }[b.getAttribute('data-preset')]);
+    });
+  });
   var geoPanel = document.getElementById('geoPanel');
   var geoRadius = document.getElementById('newGeoRadius');
   var geoNote = document.getElementById('geoNote');
@@ -1794,7 +1828,8 @@
     newLatitude.value = ''; newLongitude.value = '';
     geoCheckBox.checked = false; geoRadius.value = '300'; clearPin(); syncGeoPanel();
     liveBox.checked = false; syncLiveNote();
-    invitedBox.checked = false; setOptionalFields([]);
+    // A new event starts privacy-friendly: phone optional, email still needed so there is a way to reach people.
+    invitedBox.checked = false; setOptionalFields(['phone']);
     venueTemplateSelect.value = '';
     deleteVenueTemplateBtn.style.display = 'none';
     saveAsVenueTemplate.checked = false;
@@ -2607,18 +2642,38 @@
     if(file.size > 1000000){ imFail('That file is over 1 MB. Split it in two and import each part.'); return; }
     var fr = new FileReader();
     fr.onerror = function(){ imFail('Could not read that file.'); };
-    fr.onload = function(){
-      var b64 = String(fr.result).split(',')[1] || '';
-      imPayload = { fileName: file.name, data: b64 };
-      imReview.style.display = ''; imReview.textContent = 'Reading the file…';
-      imPick.style.display = 'none';
-      API.post('/api/admin/events/' + encodeURIComponent(imEvent.id) + '/import', imPayload).then(function(r){
-        if(!r.data.ok){ imReset(); imFail(r.data.message || 'Could not read that file.'); return; }
-        imPlan = r.data.preview; imShowPlan();
-      }).catch(function(){ imReset(); imFail('Network error — could not reach the backend.'); });
-    };
+    fr.onload = function(){ imSend(file.name, String(fr.result).split(',')[1] || ''); };
     fr.readAsDataURL(file);
   }
+
+  // Sends a list (a file, or the typed one turned into a small CSV) to be read; nothing is saved until confirmed.
+  function imSend(fileName, b64){
+    imPayload = { fileName: fileName, data: b64 };
+    imReview.style.display = ''; imReview.textContent = 'Reading the list…';
+    imPick.style.display = 'none';
+    API.post('/api/admin/events/' + encodeURIComponent(imEvent.id) + '/import', imPayload).then(function(r){
+      if(!r.data.ok){ imReset(); imFail(r.data.message || 'Could not read that list.'); return; }
+      imPlan = r.data.preview; imShowPlan();
+    }).catch(function(){ imReset(); imFail('Network error — could not reach the backend.'); });
+  }
+
+  // Typed or pasted names become the same CSV a file would be, so one reader and one set of checks serves both.
+  // A first line of headings is used as it is; otherwise the order is Name, Phone, Email, Organisation.
+  function imCsvFromPaste(text){
+    var lines = String(text || '').split(/\r?\n/).map(function(l){ return l.trim(); }).filter(Boolean);
+    if(!lines.length) return '';
+    var rows = lines.map(function(l){ return (l.indexOf('\t') !== -1 ? l.split('\t') : l.split(',')).map(function(c){ return c.trim(); }); });
+    var hasHead = rows[0].some(function(c){ return /^(full name|names?|phone( number)?|mobile|email( address)?|organi[sz]ation)$/i.test(c); });
+    if(!hasHead) rows.unshift(['Full name', 'Phone number', 'Email address', 'Organisation']);
+    return rows.map(function(r){ return r.map(function(c){ return '"' + c.replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
+  }
+  document.getElementById('imPasteGo').addEventListener('click', function(){
+    imFail('');
+    var csv = imCsvFromPaste(document.getElementById('imPaste').value);
+    if(!csv){ imFail('Type or paste at least one person first.'); return; }
+    if(csv.length > 1000000){ imFail('That list is too long. Split it in two and import each part.'); return; }
+    imSend('typed-list.csv', btoa(unescape(encodeURIComponent(csv))));
+  });
 
   function imShowPlan(){
     imReview.textContent = '';
@@ -2636,7 +2691,7 @@
       var tb = imMk('tbody');
       imPlan.toAdd.forEach(function(p){
         var tr = imMk('tr');
-        tr.appendChild(imMk('td', '', p.name)); tr.appendChild(imMk('td', '', p.organisation || '—')); tr.appendChild(imMk('td', '', p.phone));
+        tr.appendChild(imMk('td', '', p.name)); tr.appendChild(imMk('td', '', p.organisation || '—')); tr.appendChild(imMk('td', '', p.phone || '\u2014'));
         tb.appendChild(tr);
       });
       t.appendChild(tb); wrap.appendChild(t); imReview.appendChild(wrap);

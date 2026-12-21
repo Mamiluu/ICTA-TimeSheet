@@ -890,6 +890,10 @@
     <span><strong>This event is for invited people. </strong>Sign with the phone number you registered with. If it is not recognised, ask the organiser.</span>
   </div>
 
+  <div class="closing-soon-banner" id="privacyBanner" role="status">
+    <span id="privacyText"></span>
+  </div>
+
   <div class="closing-soon-banner" id="liveBanner" role="status">
     <span class="icon">📷</span>
     <span><strong>This event uses a live code. </strong> <span id="liveBannerText"></span>
@@ -1402,6 +1406,25 @@
     });
     var ib = document.getElementById('inviteBanner');
     if(ib) ib.classList.toggle('show', !!(state.meta && state.meta.invitedOnly) && !isAdmin);
+    // The note follows what this event's organiser chose: it names exactly the details that may be left blank,
+    // and says nothing at all when everything is required.
+    var pb = document.getElementById('privacyBanner'), pt = document.getElementById('privacyText');
+    if(pb && pt){
+      var names = { phone: 'phone number', email: 'email address', org: 'organisation' };
+      var optional = ['phone', 'email', 'org'].filter(isOptionalField).map(function(f){ return names[f]; });
+      pt.textContent = '';
+      if(optional.length){
+        var list = optional.length > 1 ? optional.slice(0, -1).join(', ') + ' and ' + optional[optional.length - 1] : optional[0];
+        var lead = document.createElement('strong');
+        lead.textContent = list.charAt(0).toUpperCase() + list.slice(1) + (optional.length > 1 ? ' are optional here. ' : ' is optional here. ');
+        pt.appendChild(lead);
+        var tail = 'You can sign without ' + (optional.length > 1 ? 'them' : 'it') + '. ';
+        if(isOptionalField('phone') && isOptionalField('email')) tail += 'Please give at least a phone number or an email address so the organiser can reach you. ';
+        tail += 'Only the organiser of this event can see the list you sign.';
+        pt.appendChild(document.createTextNode(tail));
+      }
+      pb.classList.toggle('show', optional.length > 0 && !(state.meta && state.meta.invitedOnly) && !isAdmin);
+    }
   }
 
   function applyEventMeta(){

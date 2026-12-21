@@ -20,6 +20,7 @@ import { normalizePhone, normalizeEmail, isValidEmailShape } from './normalize.j
 import { phoneProblem } from './phoneCheck.js';
 import { properName } from './personName.js';
 import { loadOrganisationCanon } from './organisationCanon.js';
+import { isOptional, noPhoneKey } from './requiredFields.js';
 
 export const MAX_IMPORT_ROWS = 1000;
 
@@ -68,9 +69,12 @@ export function initialsSignature(initials) {
 //   { columns, toAdd: [{rowNum,name,organisation,email,emailNormalized,phone,phoneNormalized}],
 //     skipped: [{rowNum,name?,why}], notes: [{rowNum,name,note}] }
 // or { error } when the sheet cannot be used at all.
-export async function planImport(eventId, sheet) {
+export async function planImport(eventId, sheet, event = null) {
   const columns = findColumns(sheet.headers);
-  if (!columns.name || !columns.phone) {
+  // An event that lets people sign without a phone number takes a list without one too.
+  const phoneOptional = !!event && isOptional(event, 'phone');
+  const emailOptional = !!event && isOptional(event, 'email');
+  if (!columns.name || (!columns.phone && !phoneOptional)) {
     return { error: `Could not find a "${!columns.name ? 'Name' : 'Phone'}" column. The first row of the file must be headings such as Full name, Phone number, Email address and Organisation.` };
   }
   if (!sheet.rows.length) return { error: 'The file has no rows under the headings.' };
@@ -90,7 +94,7 @@ export async function planImport(eventId, sheet) {
   const seenEmail = new Map();
   for (const { rowNum, values } of sheet.rows) {
     const name = tidyName(values[columns.name]);
-    const rawPhone = str(values[columns.phone]);
+    const rawPhone = columns.phone ? str(values[columns.phone]) : '';
     const organisation = columns.organisation ? str(values[columns.organisation]) : '';
     let email = columns.email ? str(values[columns.email]) : '';
     if (!name) {
@@ -101,9 +105,10 @@ export async function planImport(eventId, sheet) {
       skipped.push({ rowNum, name: name.slice(0, 40) + '…', why: 'name is too long' });
       continue;
     }
-    const phoneNormalized = normalizePhone(rawPhone);
+    const noPhone = !rawPhone && phoneOptional;
+    const phoneNormalized = noPhone ? noPhoneKey() : normalizePhone(rawPhone);
     const phoneIssue = rawPhone ? phoneProblem(rawPhone) : null;
-    if (!rawPhone || phoneIssue) {
+    if ((!rawPhone && !phoneOptional) || phoneIssue) {
       skipped.push({ rowNum, name, why: rawPhone ? `phone "${rawPhone}": ${phoneIssue.message.replace(/\.$/, '')}` : 'no phone number' });
       continue;
     }
@@ -112,11 +117,15 @@ export async function planImport(eventId, sheet) {
       email = '';
     }
     const emailNormalized = normalizeEmail(email);
-    if (havePhone.has(phoneNormalized)) {
+    if (noPhone && emailOptional && !emailNormalized) {
+      skipped.push({ rowNum, name, why: 'no phone number or email, so there is no way to reach them' });
+      continue;
+    }
+    if (!noPhone && havePhone.has(phoneNormalized)) {
       skipped.push({ rowNum, name, why: `already on this event (same phone as ${havePhone.get(phoneNormalized)})` });
       continue;
     }
-    if (seenPhone.has(phoneNormalized)) {
+    if (!noPhone && seenPhone.has(phoneNormalized)) {
       skipped.push({ rowNum, name, why: `same phone as row ${seenPhone.get(phoneNormalized)} in this file` });
       continue;
     }
@@ -124,9 +133,9 @@ export async function planImport(eventId, sheet) {
       skipped.push({ rowNum, name, why: haveEmail.has(emailNormalized) ? `already on this event (same email as ${haveEmail.get(emailNormalized)})` : `same email as row ${seenEmail.get(emailNormalized)} in this file` });
       continue;
     }
-    seenPhone.set(phoneNormalized, rowNum);
+    if (!noPhone) seenPhone.set(phoneNormalized, rowNum);
     if (emailNormalized) seenEmail.set(emailNormalized, rowNum);
-    toAdd.push({ rowNum, name, organisation: canonOrg(organisation).slice(0, 160) || null, email: emailNormalized, emailNormalized, phone: rawPhone, phoneNormalized });
+    toAdd.push({ rowNum, name, organisation: canonOrg(organisation).slice(0, 160) || null, email: emailNormalized, emailNormalized, phone: noPhone ? '' : rawPhone, phoneNormalized });
   }
   return { columns, toAdd, skipped, notes };
 }

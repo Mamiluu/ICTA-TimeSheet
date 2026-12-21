@@ -32,7 +32,7 @@ import { sheetShareLimiter, sheetPdfLimiter } from '../middleware/rateLimit.js';
 import { readSheetBuffer } from '../lib/readSheet.js';
 import { planImport, insertImport } from '../lib/attendanceImport.js';
 import { planInvitees, insertInvitees } from '../lib/invitees.js';
-import { cleanOptional } from '../lib/requiredFields.js';
+import { cleanOptional, hasNoPhone } from '../lib/requiredFields.js';
 import { newSecret } from '../lib/liveCode.js';
 import { livePayload, screenRefusal, screenStatus, newPairCode, showPairCode, cleanLabel, PAIR_TTL_MS, MAX_SCREENS_PER_EVENT } from '../lib/liveScreen.js';
 
@@ -428,13 +428,13 @@ adminRouter.post('/events/:id/import', ah(async (req, res) => {
   } catch {
     return res.status(400).json({ ok: false, error: 'BAD_FILE', message: 'That does not look like a valid Excel or CSV file. If it is an old .xls file, open it in Excel and save it as .xlsx.' });
   }
-  const plan = await planImport(event.id, sheet);
+  const plan = await planImport(event.id, sheet, event);
   if (plan.error) return res.status(400).json({ ok: false, error: 'BAD_SHEET', message: plan.error });
 
   const days = await prisma.eventDay.findMany({ where: { eventId: event.id }, orderBy: { position: 'asc' }, select: { id: true, position: true, startAt: true } });
   const view = {
     columns: plan.columns,
-    toAdd: plan.toAdd.map((r) => ({ rowNum: r.rowNum, name: r.name, organisation: r.organisation, email: r.email, phone: r.phoneNormalized })),
+    toAdd: plan.toAdd.map((r) => ({ rowNum: r.rowNum, name: r.name, organisation: r.organisation, email: r.email, phone: hasNoPhone(r.phoneNormalized) ? '' : r.phoneNormalized })),
     skipped: plan.skipped,
     notes: plan.notes,
     days: days.length > 1 ? days : []
