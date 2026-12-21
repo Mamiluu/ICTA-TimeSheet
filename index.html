@@ -1994,11 +1994,11 @@
       // day that is open today (or the first day), and the other days stay empty until they come back.
       // A row an admin is following up (a signature link) keeps one wide cell for its controls.
       var dayDraft = isMultiDaySheet() && !row.submitted;
-      // Several days open together (an event recorded after it took place): the one signature covers every
-      // day ticked, so the draft takes one wide cell with a tick for each open day instead of one box per day.
+      // Several days open together (an event recorded after it took place): every open day gets its own
+      // Sign box on the draft, so the person signs each day they attended, the way the paper sheet works.
       var openDays = eventDays.filter(function(d){ return d.open; });
       var dayPick = dayDraft && openDays.length > 1 && canDrawSignature;
-      if(isMultiDaySheet() && !multiDay && (!dayDraft || dayPick)) signTd.colSpan = signColumnCount();
+      if(isMultiDaySheet() && !multiDay && !dayDraft) signTd.colSpan = signColumnCount();
       if(multiDay){
         appendDayCells(tr, row, locked, canDrawSignature, idx);
       } else if(row.sign){
@@ -2065,27 +2065,32 @@
         signTd.textContent = '—';
       }
       if(dayPick){
-        if(!row.dayIds) row.dayIds = openDays.map(function(d){ return d.id; });
-        signTd.classList.add('day-pick-cell');
-        var pick = document.createElement('div'); pick.className = 'day-pick';
-        var lead = document.createElement('span'); lead.className = 'day-pick-lead'; lead.textContent = 'Attended';
-        pick.appendChild(lead);
-        openDays.forEach(function(d){
-          var chip = document.createElement('label'); chip.className = 'day-pick-chip';
-          var cb = document.createElement('input'); cb.type = 'checkbox';
-          cb.checked = row.dayIds.indexOf(d.id) !== -1;
-          cb.disabled = !!locked;
-          cb.addEventListener('change', function(){
-            var set = row.dayIds.filter(function(x){ return x !== d.id; });
-            if(cb.checked) set.push(d.id);
-            row.dayIds = set; save();
-          });
-          chip.appendChild(cb);
-          chip.appendChild(document.createTextNode('Day ' + (eventDays.indexOf(d) + 1) + ' · ' + dayHeadDate(d).slice(0, 5)));
-          pick.appendChild(chip);
+        // Each open day has its own box and its own signature; a day left unsigned stays empty.
+        if(!row.daySigns) row.daySigns = {};
+        eventDays.forEach(function(d){
+          var cell = document.createElement('td');
+          cell.className = 'sign-cell day-sign-cell';
+          if(!d.open){
+            cell.className += ' day-missing';
+            cell.textContent = '–';
+            tr.appendChild(cell);
+            return;
+          }
+          cell.classList.add('day-now');
+          var got = row.daySigns[d.id];
+          if(got){
+            var gi = document.createElement('img'); gi.src = got; gi.alt = 'Signature, day ' + (eventDays.indexOf(d) + 1);
+            cell.appendChild(gi);
+          }
+          if(!locked){
+            var gb = document.createElement('button'); gb.type = 'button';
+            gb.textContent = got ? 'Redo' : 'Sign';
+            if(got) gb.className = 'redo-btn';
+            gb.addEventListener('click', function(){ openSignatureModal(idx, d.id); });
+            cell.appendChild(gb);
+          }
+          tr.appendChild(cell);
         });
-        signTd.appendChild(pick);
-        tr.appendChild(signTd);
       } else if(dayDraft){
         // The server records a new sign-in on the latest open day, so this box is that one too.
         var todayIdx = 0;
@@ -2443,10 +2448,13 @@
     if(row.submitting || row.submitted) return;
     var normalizedPhone = confirmSimilar ? validateRow(row).normalizedPhone : passesSubmitChecks(row);
     if(normalizedPhone === false) return;
-    // Several days open together: at least one has to be ticked, and only days still open count.
+    // Several days open together: each has its own signature, at least one has to be drawn, and only days
+    // that are still open count.
     var openNow = eventDays.filter(function(d){ return d.open; });
-    var pickDays = openNow.length > 1 ? (row.dayIds || openNow.map(function(d){ return d.id; })).filter(function(id){ return openNow.some(function(d){ return d.id === id; }); }) : null;
-    if(pickDays && !pickDays.length){ alert('Tick the day or days you attended before submitting.'); return; }
+    var pickDays = openNow.length > 1
+      ? openNow.filter(function(d){ return row.daySigns && row.daySigns[d.id]; }).map(function(d){ return { dayId: d.id, signature: row.daySigns[d.id] }; })
+      : null;
+    if(pickDays && !pickDays.length){ alert('Sign at least one day (tap Sign under the day you attended) before submitting.'); return; }
     if(normalizedPhone) row.phone = normalizedPhone;
     row.name = properName(row.name);
     row.org = properOrganisation(row.org);
@@ -2483,7 +2491,7 @@
       photoVideoConsent: row.consent
     };
     if(confirmSimilar) payload.confirmSimilar = true;
-    if(pickDays) payload.dayIds = pickDays;
+    if(pickDays) payload.daySigns = pickDays;
     whereAmI().then(function(loc){
       if(loc) payload.location = loc;
       return fetch(API_BASE + '/api/events/' + encodeURIComponent(eventId) + '/attendance', {
@@ -3391,8 +3399,11 @@
     ctx.strokeStyle = '#111';
   }
 
-  function openSignatureModal(idx){
+  // draftDayId: the day this signature is for, on a new entry where several days are open at once.
+  var draftDayId = null;
+  function openSignatureModal(idx, forDayId){
     activeRowIndex = idx;
+    draftDayId = typeof forDayId === 'string' ? forDayId : null;
     hasInk = false;
     backdrop.classList.add('open');
     setTimeout(function(){
@@ -3404,6 +3415,7 @@
     backdrop.classList.remove('open');
     activeRowIndex = null;
     dayTarget = null;
+    draftDayId = null;
   }
 
   function getPos(e){
@@ -3450,7 +3462,13 @@
       alert('Please draw your signature before saving — the box is currently empty.');
       return;
     }
-    state.rows[activeRowIndex].sign = canvas.toDataURL('image/png');
+    var inkRow = state.rows[activeRowIndex], ink = canvas.toDataURL('image/png');
+    if(draftDayId){
+      if(!inkRow.daySigns) inkRow.daySigns = {};
+      inkRow.daySigns[draftDayId] = ink;
+      // The row's own signature is the first one drawn, so the usual "has signed" checks still hold.
+      if(!inkRow.sign) inkRow.sign = ink;
+    } else inkRow.sign = ink;
     save();
     render();
     closeSignatureModal();

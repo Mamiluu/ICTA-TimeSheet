@@ -762,16 +762,25 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
   // A new person signs the day they actually arrived on, not always day 1.
   await ensureFirstDay(event);
   const allDays = withCatchUp(await prisma.eventDay.findMany({ where: { eventId: event.id }, orderBy: { position: 'asc' } }), event);
-  let signingDays = [pickSigningDay(allDays)];
+  const signature = String(req.body.signature || '');
   // Several days at once: an event recorded after it took place has every day open together, and the
-  // person was there for more than one. Only days that are open right now can be chosen.
-  if (Array.isArray(req.body.dayIds) && req.body.dayIds.length) {
-    const wanted = new Set(req.body.dayIds.map(String));
-    const picked = allDays.filter((d) => wanted.has(d.id) && dayIsOpen(d));
+  // person was there for more than one. Each day carries its own signature; only days that are open
+  // right now can be signed, and a day can appear once.
+  let signingDays = [{ day: pickSigningDay(allDays), signature }];
+  if (Array.isArray(req.body.daySigns) && req.body.daySigns.length) {
+    const byId = new Map(allDays.map((d) => [d.id, d]));
+    const seen = new Set();
+    const picked = [];
+    for (const s of req.body.daySigns.slice(0, 31)) {
+      const d = byId.get(String(s && s.dayId));
+      const sig = String((s && s.signature) || '');
+      if (!d || seen.has(d.id) || !dayIsOpen(d) || isBlankSignature(sig)) continue;
+      seen.add(d.id);
+      picked.push({ day: d, signature: sig });
+    }
     if (!picked.length) return res.json({ ok: false, error: 'DAY_NOT_OPEN', message: 'Signing for those days is not open right now.' });
     signingDays = picked;
   }
-  const signature = String(req.body.signature || '');
 
   try {
     const row = await prisma.attendance.create({
@@ -786,12 +795,12 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
         phoneNormalized,
         signature,
         photoVideoConsent: req.body.photoVideoConsent,
-        daySignatures: { create: signingDays.map((d) => ({ dayId: d.id, signature, ...geoFields(event, req.body.location) })) }
+        daySignatures: { create: signingDays.map((s) => ({ dayId: s.day.id, signature: s.signature, ...geoFields(event, req.body.location) })) }
       }
     });
     const dayCount = await prisma.eventDay.count({ where: { eventId: event.id } });
     // One receipt naming the day, or, for several at once, the whole span.
-    sendConfirmationIfEmailed(row, event, signingDays.length > 1 ? null : signingDays[0], dayCount);
+    sendConfirmationIfEmailed(row, event, signingDays.length > 1 ? null : signingDays[0].day, dayCount);
     return res.json({ ok: true, id: row.id });
   } catch (err) {
     // One phone/email = one attendee per event, enforced by the DB unique
