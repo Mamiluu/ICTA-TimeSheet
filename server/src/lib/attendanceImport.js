@@ -137,7 +137,7 @@ export async function planImport(eventId, sheet, event = null) {
     // Not a reason to leave the person out (the organiser typed the list and may know better), but worth a look:
     // the same full name and organisation as someone already on the sheet, under another phone or email.
     const like = findLookalike({ name, organization: organisation, email: emailNormalized, emailNormalized, phoneNormalized }, existing);
-    if (like) notes.push({ rowNum, name, note: `looks like `${like.row.name}`, who is already on this event` });
+    if (like) notes.push({ rowNum, name, note: `looks like ${like.row.name}, who is already on this event` });
     if (!noPhone) seenPhone.set(phoneNormalized, rowNum);
     if (emailNormalized) seenEmail.set(emailNormalized, rowNum);
     toAdd.push({ rowNum, name, organisation: canonOrg(organisation).slice(0, 160) || null, email: emailNormalized, emailNormalized, phone: noPhone ? '' : rawPhone, phoneNormalized });

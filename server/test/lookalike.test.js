@@ -99,3 +99,27 @@ describe('what changed for the same person', () => {
     assert.equal(whatChanged('SAME_PHONE', on, on), null);
   });
 });
+
+describe('the same full name from the same organisation', () => {
+  const first = { id: 'a', name: 'Asia Hafidhi', organization: 'ICTA', emailNormalized: 'msanifuasiya@gmail.com', phoneNormalized: '+254756360343' };
+  const again = { name: 'Asia Hafidhi', organization: 'icta', email: 'smtp@gmail.com', emailNormalized: 'smtp@gmail.com', phoneNormalized: '+254743234455' };
+
+  test('is one person even with a new phone and a new email', () => {
+    const hit = findLookalike(again, [first]);
+    assert.equal(hit.level, 'LIKELY');
+    assert.deepEqual(hit.reasons, ['organisation']);
+  });
+  test('words in another order still match', () => {
+    assert.ok(findLookalike({ ...again, name: 'Hafidhi Asia' }, [first]));
+  });
+  test('a different organisation, or none given, is not enough', () => {
+    assert.equal(findLookalike({ ...again, organization: 'KBC' }, [first]), null);
+    assert.equal(findLookalike({ ...again, organization: '' }, [first]), null);
+  });
+  test('a single first name is never enough', () => {
+    assert.equal(findLookalike({ ...again, name: 'Asia' }, [first]), null);
+  });
+  test('two different people at one organisation are not mixed up', () => {
+    assert.equal(findLookalike({ ...again, name: 'Peter Otieno' }, [first]), null);
+  });
+});
