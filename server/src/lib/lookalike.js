@@ -119,6 +119,18 @@ export function compare(a, b) {
   return reasons.length ? { level: 'LIKELY', reasons } : null;
 }
 
+// For a match that is surely the same person: which contact detail they are now giving differently.
+//   'NEW_PHONE': the same inbox, but another phone number (a new SIM, or a second phone).
+//   'NEW_EMAIL': the same phone number, but another email.
+// null when nothing differs, or when the match is only a likely one.
+export function whatChanged(level, candidate, row) {
+  const a = prepare(candidate);
+  const b = prepare(row);
+  if (level === 'SAME_MAILBOX' && a.phone && b.phone && a.phone !== b.phone) return 'NEW_PHONE';
+  if (level === 'SAME_PHONE' && a.email && b.email && a.email.full !== b.email.full) return 'NEW_EMAIL';
+  return null;
+}
+
 // Looks for someone already on the sheet who is probably this same person. `rows` are attendance rows
 // (name, email, emailNormalized, phoneNormalized, status, id); retired rows are ignored, so retiring a
 // duplicate frees the person to sign in properly. `exceptId` leaves out the person's own row on an edit.

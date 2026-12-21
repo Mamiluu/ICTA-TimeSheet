@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { distance, canonicalEmail, nameRelation, findLookalike, markLookalikes } from '../src/lib/lookalike.js';
+import { distance, canonicalEmail, nameRelation, findLookalike, markLookalikes, whatChanged } from '../src/lib/lookalike.js';
 
 const row = (id, name, email, phone, extra = {}) => ({ id, name, email, emailNormalized: email ? email.toLowerCase() : null, phoneNormalized: phone, status: 'ACTIVE', ...extra });
 const person = (name, email, phone) => ({ name, email, emailNormalized: email.toLowerCase(), phoneNormalized: phone });
@@ -82,4 +82,22 @@ test('markLookalikes marks the later entry, naming the earlier one', () => {
   assert.equal(marks.size, 1);
   assert.equal(marks.get('9').row.id, '1');
   assert.equal(marks.has('1'), false);
+});
+
+describe('what changed for the same person', () => {
+  const on = { name: 'Asia Hafidh', emailNormalized: 'asia@example.org', phoneNormalized: '+254712345670' };
+  test('the same inbox with another phone is a new phone', () => {
+    const again = { name: 'Asia H', emailNormalized: 'a.sia@example.org', phoneNormalized: '+254798111222' };
+    assert.equal(whatChanged('SAME_MAILBOX', again, { ...on, emailNormalized: 'asia@example.org' }), null);
+    const gmail = { name: 'Asia', emailNormalized: 'a.sia@gmail.com', phoneNormalized: '+254798111222' };
+    assert.equal(whatChanged('SAME_MAILBOX', gmail, { ...on, emailNormalized: 'asia@gmail.com' }), 'NEW_PHONE');
+  });
+  test('the same phone with another email is a new email', () => {
+    const again = { name: 'Asia', emailNormalized: 'other@example.org', phoneNormalized: '+254712345670' };
+    assert.equal(whatChanged('SAME_PHONE', again, on), 'NEW_EMAIL');
+  });
+  test('a likely match, or nothing different, says nothing', () => {
+    assert.equal(whatChanged('LIKELY', on, on), null);
+    assert.equal(whatChanged('SAME_PHONE', on, on), null);
+  });
 });

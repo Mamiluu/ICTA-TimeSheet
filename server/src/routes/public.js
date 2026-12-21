@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 import QRCode from 'qrcode';
 import { prisma } from '../lib/prisma.js';
 import { normalizePhone, normalizeEmail, isValidEmailShape } from '../lib/normalize.js';
-import { findLookalike, markLookalikes } from '../lib/lookalike.js';
+import { findLookalike, markLookalikes, whatChanged } from '../lib/lookalike.js';
 import { phoneProblem } from '../lib/phoneCheck.js';
 import { properName } from '../lib/personName.js';
 import { loadOrganisationCanon } from '../lib/organisationCanon.js';
@@ -146,13 +146,28 @@ async function lookalikeRefusal(event, req, candidate, exceptId, confirmSimilar)
   if (manage && confirmSimilar && hit.level === 'LIKELY') return null;
   if (manage) {
     const who = hit.row.name + (hit.row.organization ? ` (${hit.row.organization})` : '');
-    const how = hit.level === 'SAME_MAILBOX' ? 'the same email inbox' : hit.level === 'SAME_PHONE' ? 'the same phone number' : 'the same name with a phone number or email that is almost identical';
+    const changed = whatChanged(hit.level, candidate, hit.row);
+    const how = hit.level === 'SAME_MAILBOX'
+      ? 'the same email inbox' + (changed === 'NEW_PHONE' ? ', with a different phone number from the one on file (a new or second phone)' : '')
+      : hit.level === 'SAME_PHONE'
+        ? 'the same phone number' + (changed === 'NEW_EMAIL' ? ', with a different email from the one on file' : '')
+        : 'the same name with a phone number or email that is almost identical';
     return { ok: false, error: 'LOOKALIKE', canOverride: hit.level === 'LIKELY', message: `This looks like ${who}, who is already on the sheet: ${how}. If it is the same person, do not add them again.` };
+  }
+  // A member of the public is told only THAT they are already registered and what to do next, never who,
+  // never which other phone or email is on file. That stays true however the details were typed.
+  const next = ' If that was you, open the pass link or QR code that was emailed to you after you first signed in, and sign your day from there. No pass? Ask the organiser to record your day. If you are a different person, ask the organiser to add you.';
+  if (hit.level === 'SAME_PHONE') {
+    return { ok: false, error: 'ALREADY_REGISTERED', reason: 'PHONE', message: 'This phone number is already registered for this event, so this entry was not added.' + next };
+  }
+  if (hit.level === 'SAME_MAILBOX') {
+    return { ok: false, error: 'ALREADY_REGISTERED', reason: 'EMAIL', message: 'This email address is already registered for this event, so this entry was not added.' + next };
   }
   return {
     ok: false,
     error: 'LOOKALIKE',
-    message: 'Someone with details almost identical to these has already signed in for this event, so this entry was not added. Each person signs once. If that was you, you are already recorded: use Edit on your own entry from the device you signed in on. If you are a different person, ask the organiser to add you.'
+    reason: 'SIMILAR',
+    message: 'Someone with a very similar name and almost identical contact details has already signed in for this event, so this entry was not added. Check the phone number and email for a typo.' + next
   };
 }
 
@@ -396,7 +411,7 @@ publicRouter.get('/events/:slug', ah(async (req, res) => {
       const marks = markLookalikes(attendance);
       return attendance.map((r) => {
         const m = marks.get(r.id);
-        return m ? { ...publicRow(r), possibleDuplicateOf: { id: m.row.id, name: m.row.name, sure: m.level !== 'LIKELY' } } : publicRow(r);
+        return m ? { ...publicRow(r), possibleDuplicateOf: { id: m.row.id, name: m.row.name, sure: m.level !== 'LIKELY', changed: whatChanged(m.level, r, m.row) } } : publicRow(r);
       });
     })(),
     live: manage ? undefined : liveStateFor(event, req.query.k),
@@ -813,7 +828,7 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
         const existing = await prisma.attendance.findUnique({ where: { eventId_clientId: { eventId: event.id, clientId } } });
         if (existing) return res.json({ ok: true, id: existing.id, duplicate: true });
       }
-      return res.json({ ok: false, error: 'ALREADY_SIGNED', message: 'This phone number or email has already signed in for this event.' });
+      return res.json({ ok: false, error: 'ALREADY_REGISTERED', reason: target.includes('email') ? 'EMAIL' : 'PHONE', message: `This ${target.includes('email') ? 'email address' : 'phone number'} is already registered for this event, so this entry was not added. If that was you, open the pass link or QR code that was emailed to you after you first signed in. No pass? Ask the organiser to record your day.` });
     }
     throw err;
   }

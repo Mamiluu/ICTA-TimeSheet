@@ -2190,8 +2190,8 @@
           var dup = document.createElement('button');
           dup.type = 'button';
           dup.className = 'dup-chip';
-          dup.textContent = (row.dupOf.sure ? 'Same person as ' : 'Looks like ') + row.dupOf.name;
-          dup.title = 'This entry matches someone who signed in earlier. If it is a repeat, flag it for removal. Tap to filter to possible repeats.';
+          dup.textContent = (row.dupOf.sure ? 'Same person as ' : 'Looks like ') + row.dupOf.name + (row.dupOf.changed === 'NEW_PHONE' ? ' (new phone)' : row.dupOf.changed === 'NEW_EMAIL' ? ' (new email)' : '');
+          dup.title = (row.dupOf.changed === 'NEW_PHONE' ? 'Same email inbox, but a different phone number from their earlier entry. ' : row.dupOf.changed === 'NEW_EMAIL' ? 'Same phone number, but a different email from their earlier entry. ' : '') + 'This entry matches someone who signed in earlier. If it is a repeat, flag it for removal. Tap to filter to possible repeats.';
           dup.addEventListener('click', function(){ statusFilter = 'DUPLICATES'; rosterStatusFilterSelect.value = 'DUPLICATES'; currentPage = 1; render(); });
           actionTd.appendChild(dup);
         }
