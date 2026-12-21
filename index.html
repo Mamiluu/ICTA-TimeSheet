@@ -3246,6 +3246,10 @@
     renderReturningPanel();
     renderCertificatePanel();
     if(!daysPanel) return;
+    // Not on the public page. Each day is signed from the Sign box under it in the person's own row, and
+    // the organiser records anything else from their own sheet, so this separate list only repeated that.
+    daysPanel.style.display = 'none';
+    return;
     var ownSubmitted = state.rows.find(function(r){ return r.submitted && r.clientId; });
     if(isAdmin || !ownSubmitted || eventDays.length < 2){ daysPanel.style.display = 'none'; return; }
     daysPanel.style.display = 'block';
