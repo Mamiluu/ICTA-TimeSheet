@@ -2443,6 +2443,10 @@
     if(row.submitting || row.submitted) return;
     var normalizedPhone = confirmSimilar ? validateRow(row).normalizedPhone : passesSubmitChecks(row);
     if(normalizedPhone === false) return;
+    // Several days open together: at least one has to be ticked, and only days still open count.
+    var openNow = eventDays.filter(function(d){ return d.open; });
+    var pickDays = openNow.length > 1 ? (row.dayIds || openNow.map(function(d){ return d.id; })).filter(function(id){ return openNow.some(function(d){ return d.id === id; }); }) : null;
+    if(pickDays && !pickDays.length){ alert('Tick the day or days you attended before submitting.'); return; }
     if(normalizedPhone) row.phone = normalizedPhone;
     row.name = properName(row.name);
     row.org = properOrganisation(row.org);

@@ -2302,7 +2302,7 @@
 
   function dayStateLabel(d){
     var now = Date.now();
-    var reopened = d.reopenedUntil && new Date(d.reopenedUntil).getTime() > now;
+    var reopened = (d.reopenedUntil && new Date(d.reopenedUntil).getTime() > now) || (d.catchUpUntil && new Date(d.catchUpUntil).getTime() > now);
     var opens = new Date(d.startAt).getTime() - 30 * 60000;
     var closes = new Date(d.endAt).getTime() + 2 * 3600000;
     if(reopened) return 'reopened';

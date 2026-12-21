@@ -3,7 +3,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayIsOpen, dayOpensAt, dayClosesAt, parseDaySchedule, pickSigningDay, resolveSchedule } from '../src/lib/days.js';
+import { dayIsOpen, dayOpensAt, dayClosesAt, parseDaySchedule, pickSigningDay, resolveSchedule, withCatchUp, eventLinkClosesAt } from '../src/lib/days.js';
 import { DAY_SIGN_OPENS_BEFORE_MS, DAY_SIGN_CLOSES_AFTER_MS } from '../src/lib/constants.js';
 
 const day = {
@@ -105,5 +105,35 @@ describe('reopened days', () => {
     const d = { ...closed, reopenedUntil: new Date('2026-10-05T07:00:00Z') };
     assert.equal(dayClosesAt(d).toISOString(), '2026-10-05T12:00:00.000Z');
     assert.equal(dayIsOpen(d, Date.parse('2026-10-05T11:00:00Z')), true);
+  });
+});
+
+describe('an event recorded after it took place', () => {
+  const days = [
+    { startAt: new Date('2026-12-15T06:00:00Z'), endAt: new Date('2026-12-15T14:00:00Z') },
+    { startAt: new Date('2026-12-16T06:00:00Z'), endAt: new Date('2026-12-16T14:00:00Z') },
+    { startAt: new Date('2026-12-17T06:00:00Z'), endAt: new Date('2026-12-17T14:00:00Z') }
+  ];
+  const lateEvent = { createdAt: new Date('2026-12-21T07:00:00Z'), endAt: days[2].endAt };
+  const onTimeEvent = { createdAt: new Date('2026-12-01T07:00:00Z'), endAt: days[2].endAt };
+  const now = Date.parse('2026-12-21T09:00:00Z');
+
+  test('every past day stays open for a few days from creation', () => {
+    const open = withCatchUp(days, lateEvent);
+    assert.deepEqual(open.map((d) => dayIsOpen(d, now)), [true, true, true]);
+    assert.equal(pickSigningDay(open, now), open[2]);
+    // ...and closes again 72 hours after the event was created
+    assert.equal(dayIsOpen(open[0], Date.parse('2026-12-24T07:00:01Z')), false);
+  });
+
+  test('an event created on time gets no extra window', () => {
+    const same = withCatchUp(days, onTimeEvent);
+    assert.deepEqual(same.map((d) => dayIsOpen(d, now)), [false, false, false]);
+  });
+
+  test('the sign-in link is kept open for the same few days', () => {
+    const FIVE_DAYS = 5 * 86400000;
+    assert.equal(eventLinkClosesAt(onTimeEvent, FIVE_DAYS).toISOString(), '2026-12-22T14:00:00.000Z');
+    assert.equal(eventLinkClosesAt({ createdAt: new Date('2026-12-30T07:00:00Z'), endAt: days[2].endAt }, FIVE_DAYS).toISOString(), '2027-01-02T07:00:00.000Z');
   });
 });
