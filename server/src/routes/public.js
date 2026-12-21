@@ -151,7 +151,9 @@ async function lookalikeRefusal(event, req, candidate, exceptId, confirmSimilar)
       ? 'the same email inbox' + (changed === 'NEW_PHONE' ? ', with a different phone number from the one on file (a new or second phone)' : '')
       : hit.level === 'SAME_PHONE'
         ? 'the same phone number' + (changed === 'NEW_EMAIL' ? ', with a different email from the one on file' : '')
-        : 'the same name with a phone number or email that is almost identical';
+        : hit.reasons && hit.reasons.includes('organisation')
+          ? 'the same name and the same organisation, with a different phone number or email (the same person signing a second time)'
+          : 'the same name with a phone number or email that is almost identical';
     return { ok: false, error: 'LOOKALIKE', canOverride: hit.level === 'LIKELY', message: `This looks like ${who}, who is already on the sheet: ${how}. If it is the same person, do not add them again.` };
   }
   // A member of the public is told only THAT they are already registered and what to do next, never who,
@@ -162,6 +164,14 @@ async function lookalikeRefusal(event, req, candidate, exceptId, confirmSimilar)
   }
   if (hit.level === 'SAME_MAILBOX') {
     return { ok: false, error: 'ALREADY_REGISTERED', reason: 'EMAIL', message: 'This email address is already registered for this event, so this entry was not added.' + next };
+  }
+  if (hit.reasons && hit.reasons.includes('organisation') && hit.reasons.length === 1) {
+    return {
+      ok: false,
+      error: 'LOOKALIKE',
+      reason: 'SAME_NAME_ORG',
+      message: 'Someone with the same name and organisation has already signed in for this event, so this entry was not added. If that was you, even with another phone number or email, you are already recorded: open the pass link or QR code that was emailed to you. If you are a different person with the same name, ask the organiser to add you.'
+    };
   }
   return {
     ok: false,
@@ -771,7 +781,7 @@ publicRouter.post('/events/:slug/attendance', attendanceLimiter, ah(async (req, 
 
   // The same person again with one detail changed (a phone digit, an email letter, a Gmail dot) passes the
   // exact-match rule below, so look for a close match before saving. See lib/lookalike.js.
-  const lookalike = await lookalikeRefusal(event, req, { name: req.body.name, email: req.body.email, emailNormalized, phoneNormalized }, null, req.body.confirmSimilar === true);
+  const lookalike = await lookalikeRefusal(event, req, { name: req.body.name, organization: req.body.org, email: req.body.email, emailNormalized, phoneNormalized }, null, req.body.confirmSimilar === true);
   if (lookalike) return res.json(lookalike);
 
   // A new person signs the day they actually arrived on, not always day 1.
@@ -1032,7 +1042,7 @@ publicRouter.patch('/events/:slug/attendance/:clientId', attendanceLimiter, ah(a
   const emailNormalized = normalizeEmail(req.body.email);
   // Editing is not a way round the duplicate check: changing a detail so this row resembles someone else's
   // is refused the same way. The person's own row is left out of the comparison.
-  const lookalike = await lookalikeRefusal(event, req, { name: req.body.name, email: req.body.email, emailNormalized, phoneNormalized }, existing.id, false);
+  const lookalike = await lookalikeRefusal(event, req, { name: req.body.name, organization: req.body.org, email: req.body.email, emailNormalized, phoneNormalized }, existing.id, false);
   if (lookalike) return res.json(lookalike);
   const firstDay = await anchorDayFor(existing.id, event);
   const signature = String(req.body.signature || '');

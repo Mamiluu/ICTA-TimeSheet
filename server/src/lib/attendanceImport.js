@@ -21,6 +21,7 @@ import { phoneProblem } from './phoneCheck.js';
 import { properName } from './personName.js';
 import { loadOrganisationCanon } from './organisationCanon.js';
 import { isOptional, noPhoneKey } from './requiredFields.js';
+import { findLookalike } from './lookalike.js';
 
 export const MAX_IMPORT_ROWS = 1000;
 
@@ -81,7 +82,7 @@ export async function planImport(eventId, sheet, event = null) {
   if (sheet.rows.length > MAX_IMPORT_ROWS) return { error: `That file has ${sheet.rows.length} rows; import at most ${MAX_IMPORT_ROWS} at a time.` };
 
   // Who is already on the event, so a second upload (or someone who did sign in on the day) is never doubled.
-  const existing = await prisma.attendance.findMany({ where: { eventId }, select: { name: true, phoneNormalized: true, emailNormalized: true } });
+  const existing = await prisma.attendance.findMany({ where: { eventId }, select: { id: true, name: true, organization: true, status: true, email: true, phoneNormalized: true, emailNormalized: true } });
   const havePhone = new Map(existing.map((a) => [a.phoneNormalized, a.name]));
   const haveEmail = new Map(existing.filter((a) => a.emailNormalized).map((a) => [a.emailNormalized, a.name]));
 
@@ -133,6 +134,10 @@ export async function planImport(eventId, sheet, event = null) {
       skipped.push({ rowNum, name, why: haveEmail.has(emailNormalized) ? `already on this event (same email as ${haveEmail.get(emailNormalized)})` : `same email as row ${seenEmail.get(emailNormalized)} in this file` });
       continue;
     }
+    // Not a reason to leave the person out (the organiser typed the list and may know better), but worth a look:
+    // the same full name and organisation as someone already on the sheet, under another phone or email.
+    const like = findLookalike({ name, organization: organisation, email: emailNormalized, emailNormalized, phoneNormalized }, existing);
+    if (like) notes.push({ rowNum, name, note: `looks like `${like.row.name}`, who is already on this event` });
     if (!noPhone) seenPhone.set(phoneNormalized, rowNum);
     if (emailNormalized) seenEmail.set(emailNormalized, rowNum);
     toAdd.push({ rowNum, name, organisation: canonOrg(organisation).slice(0, 160) || null, email: emailNormalized, emailNormalized, phone: noPhone ? '' : rawPhone, phoneNormalized });

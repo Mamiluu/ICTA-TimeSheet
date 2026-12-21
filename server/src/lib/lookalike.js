@@ -18,8 +18,8 @@
 //     a digit or two, or an email that is the same mailbox on another domain or a
 //     character or two away.
 // A name on its own is never enough: two different people called Thomas are
-// normal, and only the name matching alongside a near-identical phone or email
-// is treated as one person. Everything here is pure (no database), so it is
+// normal. The name has to match alongside a near-identical phone or email, or alongside
+// the same organisation (a full name, two words or more), to be treated as one person. Everything here is pure (no database), so it is
 // cheap to test and to run over a whole sheet.
 
 const GMAIL = new Set(['gmail.com', 'googlemail.com']);
@@ -89,6 +89,11 @@ export function nameRelation(a, b) {
   return small.length === large.length ? 'same' : 'part';
 }
 
+// An organisation written any way (ICTA, icta, I.C.T.A) reduced to letters and digits, so equal ones compare equal.
+function orgKey(v) {
+  return String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
 // What is compared, worked out once per row.
 export function prepare(row) {
   const phone = String(row.phoneNormalized || '').replace(/\D/g, '').slice(-9);
@@ -96,6 +101,7 @@ export function prepare(row) {
     row,
     tokens: nameTokens(row.name),
     phone: phone.length === 9 ? phone : null,
+    org: orgKey(row.organization ?? row.org),
     email: canonicalEmail(row.emailNormalized || row.email),
     rawEmail: String(row.emailNormalized || row.email || '').trim().toLowerCase() || null
   };
@@ -109,8 +115,12 @@ export function compare(a, b) {
   // whatever name was typed. The database refuses identical ones too; this does not depend on that.
   if (a.email && b.email && a.email.full === b.email.full) return { level: 'SAME_MAILBOX', reasons: ['email'] };
   if (a.phone && b.phone && a.phone === b.phone) return { level: 'SAME_PHONE', reasons: ['phone'] };
-  if (!nameRelation(a.tokens, b.tokens)) return null;
+  const relation = nameRelation(a.tokens, b.tokens);
+  if (!relation) return null;
   const reasons = [];
+  // The same full name (two words or more) from the same organisation is one person, even with a new phone and a new email.
+  // A name on its own is still not enough, and neither is a first name alone.
+  if (relation === 'same' && a.tokens.length >= 2 && a.org && a.org === b.org) reasons.push('organisation');
   if (a.phone && b.phone && distance(a.phone, b.phone) <= 2) reasons.push('phone');
   if (a.email && b.email) {
     const sameBox = a.email.local === b.email.local && a.email.domain !== b.email.domain;
