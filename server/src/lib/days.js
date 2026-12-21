@@ -13,7 +13,36 @@ export function dayOpensAt(day) {
 export function dayClosesAt(day) {
   const normal = day.endAt.getTime() + DAY_SIGN_CLOSES_AFTER_MS;
   const extended = day.reopenedUntil ? new Date(day.reopenedUntil).getTime() : 0;
-  return new Date(Math.max(normal, extended));
+  const catchUp = day.catchUpUntil ? new Date(day.catchUpUntil).getTime() : 0;
+  return new Date(Math.max(normal, extended, catchUp));
+}
+
+// An event that was set up after its days had already passed (the organiser forgot, and is recording it
+// now). Those days would be closed the moment the event exists, so nobody could ever sign them. They stay
+// open for a few days from the moment the event was created instead, with no reopening by hand.
+export const CATCH_UP_MS = 72 * 60 * 60 * 1000;
+
+export function catchUpUntil(day, event) {
+  if (!event || !event.createdAt) return null;
+  const created = new Date(event.createdAt).getTime();
+  return day.endAt.getTime() + DAY_SIGN_CLOSES_AFTER_MS < created ? new Date(created + CATCH_UP_MS) : null;
+}
+
+// The same days with that extra window attached, ready for dayIsOpen / dayClosesAt.
+export function withCatchUp(days, event) {
+  return days.map((d) => {
+    const until = catchUpUntil(d, event);
+    return until ? { ...d, catchUpUntil: until } : d;
+  });
+}
+
+// When the public sign-in link stops taking sign-ins: a few days after the event ends, or, for an event
+// recorded afterwards, a few days after it was created.
+export function eventLinkClosesAt(event, visibilityMs) {
+  const normal = event.endAt.getTime() + visibilityMs;
+  const created = event.createdAt ? new Date(event.createdAt).getTime() : 0;
+  const late = created > event.endAt.getTime() ? created + CATCH_UP_MS : 0;
+  return new Date(Math.max(normal, late));
 }
 
 export function dayIsOpen(day, now = Date.now()) {
