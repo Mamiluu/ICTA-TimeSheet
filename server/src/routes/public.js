@@ -909,6 +909,11 @@ async function findForPhoneCheckIn(req) {
   const event = await prisma.event.findUnique({ where: { slug: req.params.slug } });
   if (!event || event.deletedAt) return { error: { ok: false, error: 'Unknown event' } };
   if (isLinkExpired(event)) return { error: { ok: false, error: 'LINK_EXPIRED', message: 'Sign-in for this event has closed.' } };
+  // Signing a day by phone number is done by the organiser, from their own sheet, for the person in front
+  // of them. It is not open to the public, so a phone number typed by a stranger can never reach a name.
+  if (!canManageEvent(req.user, event)) {
+    return { error: { ok: false, error: 'FORBIDDEN', message: 'Ask the organiser to record this day for you.' } };
+  }
 
   // A submitted payment sheet no longer takes signatures.
   if (event.kind === 'DUTY_ROLL' && event.dutyStage !== 'OPEN') {

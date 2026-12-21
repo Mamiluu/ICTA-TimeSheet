@@ -3311,6 +3311,11 @@
   }
   function renderReturningPanel(){
     if(!returningPanel) return;
+    // Not shown to the public any more. Recording a day by phone number is the organiser's job: the Sign
+    // button in an empty open day on the organiser's own sheet. The panel's markup and handlers stay so
+    // that button can reuse them.
+    returningPanel.style.display = 'none';
+    return;
     var ownSubmitted = state.rows.find(function(r){ return r.submitted && r.clientId; });
     var day = openDayNow();
     if(isAdmin || ownSubmitted || eventDays.length < 2 || !day){
