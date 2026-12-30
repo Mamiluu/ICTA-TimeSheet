@@ -445,6 +445,7 @@
       if(r.status !== 200 || !r.data.ok){ location.href = 'login'; return null; }
       if(r.data.user.role !== 'SUPER_ADMIN'){ location.href = homeFor(r.data.user.role); return null; }
       whoEmail.textContent = r.data.user.email;
+      MY_DOMAIN = (r.data.user.email.split('@')[1] || '').toLowerCase();
       whoEmail.title = r.data.user.email;
       document.getElementById('userAvatar').textContent = (r.data.user.email || 'S').charAt(0).toUpperCase();
       document.getElementById('profEmail').textContent = r.data.user.email;
@@ -508,6 +509,45 @@
     });
   }
 
+  // --- How they are engaged: staff have no end; an intern or contract holder has a date their access ends ---
+  var newTermEnd = document.getElementById('newTermEnd');
+  var MY_DOMAIN = '';
+  function isoDate(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function plusMonths(d, n){
+    var r = new Date(d.getFullYear(), d.getMonth() + n, 1);
+    var last = new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate();
+    r.setDate(Math.min(d.getDate(), last));
+    return r;
+  }
+  function newTypeValue(){ var b = document.querySelector('#newType button.on'); return b ? b.getAttribute('data-v') : 'STAFF'; }
+  function setNewType(v){
+    Array.prototype.forEach.call(document.querySelectorAll('#newType button'), function(b){ b.classList.toggle('on', b.getAttribute('data-v') === v); });
+    var box = document.getElementById('newTermBox'), help = document.getElementById('newTermHelp');
+    box.hidden = v === 'STAFF';
+    if(v === 'INTERN'){
+      newTermEnd.value = isoDate(plusMonths(new Date(), 12));
+      help.textContent = 'An internship here runs for 12 months, so this starts a year from today. Change it if their contract is different. The account locks itself that day. Nothing they created is deleted.';
+    } else if(v === 'CONTRACT'){
+      newTermEnd.value = '';
+      help.textContent = 'Choose the day the contract ends. The account locks itself that day. Nothing they created is deleted.';
+    }
+    newTermEnd.min = isoDate(new Date());
+    syncTypeHint();
+  }
+  // The address is a hint, never a rule: most interns use a Gmail address, but staff use the organisation's own.
+  function syncTypeHint(){
+    var hint = document.getElementById('newTypeHint');
+    var dom = (newEmail.value.split('@')[1] || '').trim().toLowerCase();
+    var staffLike = !!dom && !!MY_DOMAIN && dom === MY_DOMAIN && newTypeValue() !== 'STAFF';
+    var gmailStaff = (dom === 'gmail.com' || dom === 'googlemail.com') && newTypeValue() === 'STAFF';
+    hint.hidden = !(staffLike || gmailStaff);
+    hint.textContent = staffLike
+      ? 'This is an organisation address (@' + dom + '). Is this person staff rather than an intern or on contract?'
+      : gmailStaff ? 'This is a personal address. Interns and contract holders usually use one. If this person is one, choose Intern or Contract so their access ends on time.' : '';
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#newType button'), function(b){ b.addEventListener('click', function(){ setNewType(b.getAttribute('data-v')); }); });
+  newEmail.addEventListener('input', syncTypeHint);
+
   createBtn.addEventListener('click', function(){
     var email = newEmail.value.trim().toLowerCase();
     var county = newCounty.value;
@@ -519,13 +559,19 @@
       return;
     }
 
+    var type = newTypeValue();
+    if(type !== 'STAFF' && !newTermEnd.value){
+      createError.textContent = 'Choose the date their access ends.';
+      createError.style.display = '';
+      return;
+    }
     createBtn.disabled = true;
-    API.post('/api/superadmin/admins', { email: email, county: county, access: document.getElementById('newAccess').value, paymentRole: document.getElementById('newAccess').value === 'ATTENDANCE' ? 'PREPARER' : document.getElementById('newPaymentRole').value }).then(function(r){
+    API.post('/api/superadmin/admins', { email: email, county: county, accountType: type, termEndsAt: type === 'STAFF' ? null : newTermEnd.value, access: document.getElementById('newAccess').value, paymentRole: document.getElementById('newAccess').value === 'ATTENDANCE' ? 'PREPARER' : document.getElementById('newPaymentRole').value }).then(function(r){
       createBtn.disabled = false;
       if(r.status === 200 && r.data.ok){
         createSuccess.textContent = 'Admin created for ' + county + '. An activation email was sent to ' + email + '.';
         createSuccess.style.display = '';
-        newEmail.value = ''; newCounty.value = ''; document.getElementById('newAccess').value = 'ATTENDANCE'; document.getElementById('newPaymentRole').value = 'PREPARER'; document.getElementById('newRoleBox').hidden = true;
+        newEmail.value = ''; newCounty.value = ''; setNewType('STAFF'); document.getElementById('newAccess').value = 'ATTENDANCE'; document.getElementById('newPaymentRole').value = 'PREPARER'; document.getElementById('newRoleBox').hidden = true;
         loadAdmins();
         return;
       }
@@ -537,6 +583,8 @@
         createError.textContent = 'Choose a valid county.';
       } else if(r.data.error === 'INVALID_EMAIL'){
         createError.textContent = 'Enter a valid email address.';
+      } else if(r.data.error === 'INVALID_TERM'){
+        createError.textContent = r.data.message || 'Check the end date.';
       } else {
         createError.textContent = r.data.message || 'Could not create admin.';
       }
@@ -575,12 +623,19 @@
     var text = el('div'); text.style.minWidth = '0';
     var em = el('div', 'adm-email', a.email); em.title = a.email;
     text.appendChild(em);
-    text.appendChild(el('div', 'adm-county', a.county + ' County · ' + (ACCESS_LABEL[a.access] || ACCESS_LABEL.ATTENDANCE) + (a.access && a.access !== 'ATTENDANCE' ? ' (' + (ROLE_LABEL[a.paymentRole] || ROLE_LABEL.PREPARER) + ')' : '')));
+    var sub = el('div', 'adm-county', a.county + ' County · ' + (ACCESS_LABEL[a.access] || ACCESS_LABEL.ATTENDANCE) + (a.access && a.access !== 'ATTENDANCE' ? ' (' + (ROLE_LABEL[a.paymentRole] || ROLE_LABEL.PREPARER) + ')' : ''));
+    if(a.eventCount) sub.appendChild(el('span', 'events', ' · ' + a.eventCount + (a.eventCount === 1 ? ' event' : ' events')));
+    text.appendChild(sub);
     who.appendChild(text);
 
     var state = el('div', 'adm-state');
     var p = PILL[a.status] || ['', a.status];
-    state.appendChild(el('span', 'pill ' + p[0], p[1]));
+    var pills = el('div'); pills.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
+    pills.appendChild(el('span', 'pill ' + p[0], termEnded(a) && a.status === 'DISABLED' ? 'Term ended' : p[1]));
+    pills.appendChild(el('span', 'pill ' + (a.accountType || 'STAFF').toLowerCase(), TYPE_LABEL[a.accountType || 'STAFF']));
+    state.appendChild(pills);
+    var tl = termLine(a);
+    if(tl) state.appendChild(el('span', 'term-line ' + tl.cls, tl.text));
     state.appendChild(el('span', null, a.lastLoginAt ? 'Last login ' + fmt(a.lastLoginAt) : 'Has not logged in yet'));
 
     var actions = el('div', 'adm-actions');
@@ -592,16 +647,30 @@
       var copyBtn = el('button', 'primary', 'Copy activation link'); copyBtn.type = 'button';
       copyBtn.addEventListener('click', function(){ copyActivationLink(a.id, copyBtn); });
       actions.appendChild(copyBtn);
+    } else if(a.status === 'DISABLED' && a.disabledReason === 'TERM_ENDED'){
+      // Locked because the term ran out: it is renewed with a new date and a reason, not simply switched back on.
+      var renewBtn = el('button', 'primary', 'Renew term'); renewBtn.type = 'button';
+      renewBtn.addEventListener('click', function(){ openTermDialog(a); });
+      actions.appendChild(renewBtn);
     } else if(a.status === 'DISABLED'){
       var reBtn = el('button', 'primary', 'Reactivate'); reBtn.type = 'button';
       reBtn.addEventListener('click', function(){ setAdminStatus(a.id, 'reactivate', reBtn); });
       actions.appendChild(reBtn);
+    }
+    // Someone leaving, or already gone, with events still in their name: handing them over is the next step.
+    var leaving = termEnded(a) || termDaysLeft(a) !== null && termDaysLeft(a) <= 30;
+    if(a.eventCount && leaving){
+      var handBtn = el('button', null, 'Hand over events'); handBtn.type = 'button';
+      handBtn.addEventListener('click', function(){ openHandDialog(a); });
+      actions.appendChild(handBtn);
     }
 
     var more = el('details', 'ev-more');
     var sum = el('summary', null, 'More'); sum.setAttribute('aria-label', 'More actions for ' + a.email);
     more.appendChild(sum);
     var menu = el('div', 'ev-menu');
+    menu.appendChild(menuItem('Term & type…', function(){ openTermDialog(a); }));
+    if(a.eventCount) menu.appendChild(menuItem('Hand over events…', function(){ openHandDialog(a); }));
     menu.appendChild(menuItem('Change access…', function(){ openAccessDialog(a); }));
     if(a.status === 'ACTIVE') menu.appendChild(menuItem('Disable admin', function(b){ setAdminStatus(a.id, 'disable', b); }, 'danger'));
     if(a.status !== 'ACTIVE') menu.appendChild(menuItem('Delete admin', function(b){ deleteAdmin(a.id, a.email, b); }, 'danger'));
@@ -612,11 +681,55 @@
     return row;
   }
 
+  // --- Terms: who is staff, who is an intern or on contract, and whose access is about to end ---
+  var TYPE_LABEL = { STAFF: 'Staff', INTERN: 'Intern', CONTRACT: 'Contract' };
+  var DAY = 86400000;
+  function fmtDay(d){ return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); }
+  function termDaysLeft(a){ return a.termEndsAt ? Math.ceil((new Date(a.termEndsAt).getTime() - Date.now()) / DAY) : null; }
+  function termEnded(a){ return !!a.termEndsAt && new Date(a.termEndsAt).getTime() <= Date.now(); }
+  function termLine(a){
+    if(!a.termEndsAt) return null;
+    if(termEnded(a)) return { cls: 'over', text: 'Term ended ' + fmtDay(a.termEndsAt) };
+    var n = termDaysLeft(a);
+    return { cls: n <= 30 ? 'soon' : '', text: 'Ends ' + fmtDay(a.termEndsAt) + ' · ' + n + (n === 1 ? ' day left' : ' days left') };
+  }
+  function inactive90(a){
+    if(a.status !== 'ACTIVE') return false;
+    var since = a.lastLoginAt ? new Date(a.lastLoginAt).getTime() : new Date(a.createdAt).getTime();
+    return Date.now() - since > 90 * DAY && (a.lastLoginAt || Date.now() - new Date(a.createdAt).getTime() > 30 * DAY);
+  }
+  var QUICK = [
+    { key: 'all', label: 'All', test: function(){ return true; } },
+    { key: 'staff', label: 'Staff', test: function(a){ return (a.accountType || 'STAFF') === 'STAFF'; } },
+    { key: 'intern', label: 'Interns', test: function(a){ return a.accountType === 'INTERN'; } },
+    { key: 'contract', label: 'Contract', test: function(a){ return a.accountType === 'CONTRACT'; } },
+    { key: 'ending', label: 'Ending in 30 days', warn: true, test: function(a){ var n = termDaysLeft(a); return a.status !== 'DISABLED' && n !== null && n > 0 && n <= 30; } },
+    { key: 'ended', label: 'Term ended', warn: true, test: function(a){ return termEnded(a); } },
+    { key: 'idle', label: 'Not signed in for 90 days', test: inactive90 }
+  ];
+  var quickKey = 'all';
+  var admChips = document.getElementById('admChips');
+  function renderChips(){
+    admChips.textContent = '';
+    QUICK.forEach(function(c){
+      var n = adminsCache.filter(c.test).length;
+      if(c.key !== 'all' && c.key !== quickKey && n === 0 && (c.key === 'ending' || c.key === 'ended' || c.key === 'idle' || c.key === 'contract')) return;
+      var b = el('button', (quickKey === c.key ? 'on' : '') + (c.warn && n ? ' warn' : ''), c.label + ' ');
+      b.type = 'button';
+      b.appendChild(el('b', null, String(n)));
+      b.addEventListener('click', function(){ quickKey = c.key; renderAdmins(); });
+      admChips.appendChild(b);
+    });
+  }
+
   function renderAdmins(){
     var q = (adminSearch.value || '').trim().toLowerCase();
     var f = adminFilter.value;
+    var quick = QUICK.filter(function(c){ return c.key === quickKey; })[0] || QUICK[0];
+    renderChips();
     var shown = adminsCache.filter(function(a){
       if(f !== 'all' && a.status !== f) return false;
+      if(!quick.test(a)) return false;
       return !q || (a.email + ' ' + a.county).toLowerCase().indexOf(q) !== -1;
     });
     adminsWrap.textContent = '';
@@ -661,7 +774,9 @@
     API.post('/api/superadmin/admins/' + id + '/' + action).then(function(r){
       if(!r.data.ok){
         btn.disabled = false;
-        if(r.data.error === 'COUNTY_CAP_REACHED'){
+        if(r.data.error === 'TERM_ENDED'){
+          window.alert(r.data.message);
+        } else if(r.data.error === 'COUNTY_CAP_REACHED'){
           window.alert('Cannot reactivate: the limit of ' + r.data.cap + ' active admins has been reached.');
         } else {
           window.alert(r.data.message || 'Could not update admin.');
@@ -749,6 +864,108 @@
       btn.disabled = false;
       if(!r.data.ok){ err.textContent = r.data.message || 'Could not change access.'; err.style.display = ''; return; }
       closeAccessDialog();
+      loadAdmins();
+    }).catch(function(){ btn.disabled = false; err.textContent = 'Network error — could not reach the backend.'; err.style.display = ''; });
+  });
+
+  // --- Term & type: set, extend or renew ---
+  var termDialog = document.getElementById('termDialog');
+  var termTarget = null, termTypeNow = 'STAFF';
+  var termEnd = document.getElementById('termEnd');
+  var termReason = document.getElementById('termReason');
+  function openDlg(d){ if(d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+  function closeDlg(d){ if(d.close) d.close(); else d.removeAttribute('open'); }
+  function setTermType(v){
+    termTypeNow = v;
+    Array.prototype.forEach.call(document.querySelectorAll('#termType button'), function(b){ b.classList.toggle('on', b.getAttribute('data-v') === v); });
+    document.getElementById('termDateBox').hidden = v === 'STAFF';
+    var ended = termTarget && termTarget.status === 'DISABLED' && termTarget.disabledReason === 'TERM_ENDED';
+    document.getElementById('termNote').textContent = v === 'STAFF'
+      ? 'Staff have no end date. Their access stays until someone switches it off.'
+      : ended ? 'Renewing brings the account back with the same password. Their events are still where they left them.'
+      : 'The account locks itself at the end of that day. Nothing they created is deleted.';
+  }
+  function openTermDialog(a){
+    termTarget = a;
+    var ended = a.status === 'DISABLED' && a.disabledReason === 'TERM_ENDED';
+    document.getElementById('termTitle').textContent = ended ? 'Renew term' : 'Term & type';
+    document.getElementById('termWho').textContent = a.email + ' · ' + a.county + ' County' + (a.termEndsAt ? ' · ' + (ended ? 'ended ' : 'ends ') + fmtDay(a.termEndsAt) : '');
+    document.getElementById('termError').style.display = 'none';
+    termReason.value = '';
+    var start = a.termEndsAt && !ended ? new Date(a.termEndsAt) : new Date();
+    termEnd.min = isoDate(new Date());
+    termEnd.value = a.termEndsAt && !ended ? isoDate(new Date(a.termEndsAt)) : isoDate(plusMonths(new Date(), 12));
+    termEnd.setAttribute('data-from', isoDate(start));
+    setTermType(a.accountType && a.accountType !== 'STAFF' ? a.accountType : (ended ? 'INTERN' : 'INTERN'));
+    if((a.accountType || 'STAFF') === 'STAFF' && !ended) setTermType('STAFF');
+    openDlg(termDialog);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#termType button'), function(b){ b.addEventListener('click', function(){ setTermType(b.getAttribute('data-v')); }); });
+  // "+ 3 months" counts from the current end if it is still ahead, otherwise from today.
+  Array.prototype.forEach.call(document.querySelectorAll('#termQuick button'), function(b){
+    b.addEventListener('click', function(){
+      var from = new Date(termEnd.getAttribute('data-from') + 'T12:00:00');
+      if(from < new Date()) from = new Date();
+      termEnd.value = isoDate(plusMonths(from, Number(b.getAttribute('data-m'))));
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#termWhy button'), function(b){ b.addEventListener('click', function(){ termReason.value = b.textContent; }); });
+  document.getElementById('termCancel').addEventListener('click', function(){ closeDlg(termDialog); });
+  document.getElementById('termSave').addEventListener('click', function(){
+    var err = document.getElementById('termError'), btn = this;
+    err.style.display = 'none';
+    if(termTypeNow !== 'STAFF' && !termEnd.value){ err.textContent = 'Choose the date their access ends.'; err.style.display = ''; return; }
+    if(termReason.value.trim().length < 5){ err.textContent = 'Say why the term is being changed.'; err.style.display = ''; return; }
+    btn.disabled = true;
+    API.patch('/api/superadmin/admins/' + termTarget.id + '/term', { accountType: termTypeNow, termEndsAt: termTypeNow === 'STAFF' ? null : termEnd.value, reason: termReason.value.trim() }).then(function(r){
+      btn.disabled = false;
+      if(!r.data.ok){
+        err.textContent = r.data.error === 'COUNTY_CAP_REACHED' ? 'There is no free place for another active admin (limit ' + r.data.cap + '). Disable someone first.' : (r.data.message || 'Could not save the term.');
+        err.style.display = '';
+        return;
+      }
+      closeDlg(termDialog);
+      loadAdmins();
+    }).catch(function(){ btn.disabled = false; err.textContent = 'Network error — could not reach the backend.'; err.style.display = ''; });
+  });
+
+  // --- Hand over events: a leaver's events go to the person taking over ---
+  var handDialog = document.getElementById('handDialog');
+  var handTarget = null;
+  function openHandDialog(a){
+    handTarget = a;
+    document.getElementById('handWho').textContent = a.email + ' · ' + a.county + ' County';
+    var n = a.eventCount || 0;
+    document.getElementById('handCount').textContent = n + (n === 1 ? ' event is' : ' events are') + ' in their name.';
+    document.getElementById('handError').style.display = 'none';
+    var sel = document.getElementById('handTo');
+    sel.textContent = '';
+    var cands = adminsCache.filter(function(x){
+      return x.id !== a.id && x.county === a.county && (x.status === 'ACTIVE' || x.status === 'PENDING') && !termEnded(x);
+    });
+    cands.forEach(function(x){
+      var o = el('option', null, x.email + ' (' + TYPE_LABEL[x.accountType || 'STAFF'] + (x.status === 'PENDING' ? ', not activated yet' : '') + ')');
+      o.value = x.id; sel.appendChild(o);
+    });
+    var none = !cands.length;
+    document.getElementById('handSave').disabled = none;
+    sel.disabled = none;
+    document.getElementById('handNote').textContent = none
+      ? 'There is no other admin in ' + a.county + ' County to take over. Add one first (Add admin), then come back here.'
+      : 'Their events and everyone who signed on them move across. The person taking over has to be in the same county, so the events show on their list. It is written to the audit trail.';
+    openDlg(handDialog);
+  }
+  document.getElementById('handCancel').addEventListener('click', function(){ closeDlg(handDialog); });
+  document.getElementById('handSave').addEventListener('click', function(){
+    var err = document.getElementById('handError'), btn = this, to = document.getElementById('handTo').value;
+    err.style.display = 'none';
+    if(!to) return;
+    btn.disabled = true;
+    API.post('/api/superadmin/admins/' + handTarget.id + '/handover', { toUserId: to }).then(function(r){
+      btn.disabled = false;
+      if(!r.data.ok){ err.textContent = r.data.message || 'Could not hand the events over.'; err.style.display = ''; return; }
+      closeDlg(handDialog);
+      window.alert(r.data.moved + (r.data.moved === 1 ? ' event' : ' events') + ' handed over.' + (r.data.skipped ? ' ' + r.data.skipped + ' payment sheet' + (r.data.skipped === 1 ? '' : 's') + ' stayed because the new person has no payment access. Change their access, then hand over again.' : ''));
       loadAdmins();
     }).catch(function(){ btn.disabled = false; err.textContent = 'Network error — could not reach the backend.'; err.style.display = ''; });
   });

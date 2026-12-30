@@ -126,7 +126,7 @@
         }).catch(function(){ try{ localStorage.removeItem('brand:v1:session'); }catch(e){} }).then(function(){ redirectFor(role); });
       }
       loginBtn.disabled = false;
-      if(r.status === 429 || r.data.error === 'DEPARTMENT_PAUSED' || r.data.error === 'ORGANISATION_SUSPENDED'){
+      if(r.status === 429 || r.data.error === 'DEPARTMENT_PAUSED' || r.data.error === 'ORGANISATION_SUSPENDED' || r.data.error === 'TERM_ENDED'){
         fail(r.data.message || 'Too many attempts. Try again later.');
       } else {
         fail('Incorrect email or password.');

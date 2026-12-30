@@ -952,6 +952,7 @@
       if(r.status !== 200 || !r.data.ok){ location.href = 'login'; return null; }
       if(r.data.user.role !== 'COUNTY_ADMIN'){ location.href = homeFor(r.data.user.role); return null; }
       showUser(r.data.user);
+      showTermNote(r.data.user.term);
       try{ localStorage.setItem(USER_KEY, JSON.stringify({ email: r.data.user.email, county: r.data.user.county, role: r.data.user.role, department: r.data.user.department ? r.data.user.department.name : null })); }catch(e){}
       return r.data.user;
     }).catch(function(){
