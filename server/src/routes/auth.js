@@ -14,6 +14,8 @@ import { logger } from '../lib/logger.js';
 import { publicUser, departmentPaused, organisationSuspended } from '../lib/userView.js';
 import { brandForOrgId, brandFromOrg, emailBrand } from '../lib/brand.js';
 import { baseUrlFor } from '../lib/tenantHost.js';
+import { termOver } from '../lib/termRules.js';
+import { lockEndedAccount, TERM_ENDED } from '../lib/terms.js';
 
 export const authRouter = Router();
 
@@ -23,7 +25,10 @@ authRouter.post('/login', loginLimiter, ah(async (req, res) => {
   if (!email || !password) return res.status(400).json({ ok: false, error: 'MISSING_FIELDS' });
 
   const user = await prisma.user.findUnique({ where: { email }, include: { department: true, organisation: true } });
-  const validPassword = user && user.status === 'ACTIVE' && (await verifyPassword(password, user.passwordHash));
+  // An account locked because its term ended can still prove who it is, so it is told why (below) instead of
+  // being shown the same message as a wrong password.
+  const lockedByTerm = !!user && user.status === 'DISABLED' && user.disabledReason === TERM_ENDED;
+  const validPassword = user && (user.status === 'ACTIVE' || lockedByTerm) && (await verifyPassword(password, user.passwordHash));
 
   if (!validPassword) {
     return res.status(401).json({ ok: false, error: 'INVALID_CREDENTIALS' });
@@ -41,6 +46,12 @@ authRouter.post('/login', loginLimiter, ah(async (req, res) => {
 
   if (organisationSuspended(user)) {
     return res.status(403).json({ ok: false, error: 'ORGANISATION_SUSPENDED', message: "Your organisation's access has been suspended. Please contact the platform operator." });
+  }
+
+  // The term has run out (or the hourly job has already locked it): no session, and a clear reason.
+  if (lockedByTerm || termOver(user)) {
+    if (!lockedByTerm) await lockEndedAccount(user);
+    return res.status(403).json({ ok: false, error: 'TERM_ENDED', message: 'Your term has ended, so this account is now locked. Your events and their attendance are safe. Please contact your department admin.' });
   }
 
   await createSession(res, user.id, req);

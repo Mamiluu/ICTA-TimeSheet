@@ -248,6 +248,13 @@ enum UserStatus {
   DISABLED
 }
 
+// How a person is engaged: staff stay until someone changes it; an intern or a contract holder has a term that ends.
+enum AccountType {
+  STAFF
+  INTERN
+  CONTRACT
+}
+
 enum TokenType {
   ACTIVATION
   PASSWORD_RESET
@@ -294,7 +301,16 @@ model User {
 
   createdAt    DateTime   @default(now())
   disabledAt   DateTime?
+  // Why the account was switched off, when it was not by hand: TERM_ENDED when the term ran out.
+  disabledReason String?
   lastLoginAt  DateTime?
+
+  // Staff have no end. An intern or contract holder has a term, and the account locks itself when it ends
+  // (nothing they created is touched). termNoticeDays is the last warning sent (30, 14, 7 or 0), so none repeats.
+  accountType    AccountType @default(STAFF)
+  termStartsAt   DateTime?
+  termEndsAt     DateTime?
+  termNoticeDays Int?
 
   tokens       AuthToken[]
   sessions     Session[]
@@ -302,6 +318,7 @@ model User {
   auditEntries AuditLog[]  @relation("Actor")
 
   @@index([role, status])
+  @@index([termEndsAt])
   @@index([county])
   @@index([departmentId])
   @@index([organisationId])

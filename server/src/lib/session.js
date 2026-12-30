@@ -7,6 +7,8 @@ import { SESSION_TTL_MS, SESSION_COOKIE_NAME } from './constants.js';
 import { departmentPaused, organisationSuspended } from './userView.js';
 import { unitsOfOrg } from './brand.js';
 import { descendantIds } from './units.js';
+import { termOver } from './termRules.js';
+import { lockEndedAccount } from './terms.js';
 
 function randomSessionId() {
   return crypto.randomBytes(32).toString('base64url');
@@ -80,6 +82,11 @@ export async function loadSessionUser(req) {
     return null;
   }
   if (session.user.status !== 'ACTIVE') return null;
+  // A term that has just run out ends the session now, without waiting for the hourly job to notice.
+  if (termOver(session.user)) {
+    lockEndedAccount(session.user).catch(() => {});
+    return null;
+  }
   if (departmentPaused(session.user)) return null;
   if (organisationSuspended(session.user)) return null;
 

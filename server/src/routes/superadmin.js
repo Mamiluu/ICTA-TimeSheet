@@ -12,6 +12,8 @@ import { writeAudit } from '../lib/audit.js';
 import { KENYA_COUNTIES, MAX_ACTIVE_COUNTY_ADMINS } from '../lib/constants.js';
 import { pagedAudit } from '../lib/auditPage.js';
 import { ACCESS_LEVELS, PAYMENT_ROLES } from '../lib/duty.js';
+import { checkTerm, termOver, ACCOUNT_TYPES } from '../lib/termRules.js';
+import { handOverEvents, TERM_ENDED } from '../lib/terms.js';
 import { brandForOrgId, emailBrand } from '../lib/brand.js';
 import { baseUrlFor } from '../lib/tenantHost.js';
 import { adminSeatRefusal } from '../lib/orgPlan.js';
@@ -35,7 +37,7 @@ function findCountyAdmin(req) {
   return prisma.user.findFirst({ where: { id: req.params.id, role: 'COUNTY_ADMIN', departmentId: { in: req.user.scopeDepartmentIds } } });
 }
 
-function publicAdmin(u) {
+function publicAdmin(u, eventCount) {
   return {
     id: u.id,
     email: u.email,
@@ -45,7 +47,15 @@ function publicAdmin(u) {
     paymentRole: u.paymentRole,
     createdAt: u.createdAt,
     disabledAt: u.disabledAt,
-    lastLoginAt: u.lastLoginAt
+    // Why it was switched off when the system did it (TERM_ENDED), so the page can offer a renewal.
+    disabledReason: u.disabledReason || null,
+    lastLoginAt: u.lastLoginAt,
+    // Staff, intern or contract, and when an intern's or contract holder's term ends (null for staff).
+    accountType: u.accountType || 'STAFF',
+    termStartsAt: u.termStartsAt || null,
+    termEndsAt: u.termEndsAt || null,
+    // Events they own, so a leaver's work is not forgotten (only on the list).
+    eventCount: eventCount === undefined ? undefined : eventCount
   };
 }
 
@@ -66,9 +76,11 @@ superadminRouter.get('/admins', ah(async (req, res) => {
     orderBy: { createdAt: 'desc' }
   });
   const activeCount = admins.filter((a) => a.status === 'ACTIVE').length;
+  const owned = await prisma.event.groupBy({ by: ['ownerId'], where: { ownerId: { in: admins.map((a) => a.id) }, deletedAt: null }, _count: { _all: true } });
+  const eventsBy = new Map(owned.map((g) => [g.ownerId, g._count._all]));
   res.json({
     ok: true,
-    admins: admins.map(publicAdmin),
+    admins: admins.map((a) => publicAdmin(a, eventsBy.get(a.id) || 0)),
     activeCount,
     cap: MAX_ACTIVE_COUNTY_ADMINS,
     counties: KENYA_COUNTIES
@@ -127,6 +139,10 @@ superadminRouter.post('/admins', ah(async (req, res) => {
   if (!county || !KENYA_COUNTIES.includes(county)) {
     return res.status(400).json({ ok: false, error: 'INVALID_COUNTY' });
   }
+  // Staff until told otherwise. An intern with no date given gets a year from today.
+  const accountType = req.body.accountType === undefined ? 'STAFF' : req.body.accountType;
+  const term = checkTerm({ accountType, termEndsAt: req.body.termEndsAt });
+  if (term.error) return res.status(400).json({ ok: false, error: 'INVALID_TERM', message: term.error });
 
   // Friendly pre-check for a nicer error message before hitting the DB.
   // The actual guarantee against a concurrent-request race for the last
@@ -142,7 +158,7 @@ superadminRouter.post('/admins', ah(async (req, res) => {
   try {
     admin = await prisma.user.create({
       // A county admin belongs to the department of the super admin who creates them.
-      data: { email, county, access, paymentRole, role: 'COUNTY_ADMIN', status: 'PENDING', createdById: req.user.id, departmentId: req.user.departmentId, organisationId: req.user.organisationId }
+      data: { email, county, access, paymentRole, role: 'COUNTY_ADMIN', status: 'PENDING', createdById: req.user.id, departmentId: req.user.departmentId, organisationId: req.user.organisationId, accountType: term.value.accountType, termStartsAt: term.value.termEndsAt ? new Date() : null, termEndsAt: term.value.termEndsAt }
     });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -161,7 +177,7 @@ superadminRouter.post('/admins', ah(async (req, res) => {
   const raw = await issueToken(admin.id, 'ACTIVATION');
   const activateUrl = `${baseUrlFor(req.user.organisation)}/activate?token=${encodeURIComponent(raw)}&org=${encodeURIComponent(req.user.organisation.slug)}`;
   sendActivationEmailBestEffort(admin.email, activateUrl, admin.county, admin.organisationId);
-  await writeAudit({ actorId: req.user.id, action: 'ADMIN_CREATE', targetType: 'User', targetId: admin.id, metadata: { county, access, paymentRole }, req });
+  await writeAudit({ actorId: req.user.id, action: 'ADMIN_CREATE', targetType: 'User', targetId: admin.id, metadata: { county, access, paymentRole, accountType: term.value.accountType, termEndsAt: term.value.termEndsAt }, req });
 
   res.json({ ok: true, admin: publicAdmin(admin) });
 }));
@@ -221,6 +237,10 @@ superadminRouter.post('/admins/:id/reactivate', ah(async (req, res) => {
   const admin = await findCountyAdmin(req);
   if (!admin) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
   if (admin.status === 'ACTIVE') return res.status(409).json({ ok: false, error: 'ALREADY_ACTIVE' });
+  // A term that ended is renewed (with a reason and a new end date), not simply switched back on.
+  if (admin.disabledReason === TERM_ENDED || termOver(admin)) {
+    return res.status(409).json({ ok: false, error: 'TERM_ENDED', message: 'This account was locked because its term ended. Use More, then Term & type, to renew it.' });
+  }
 
   const activeCount = await prisma.user.count({ where: { role: 'COUNTY_ADMIN', status: 'ACTIVE', departmentId: req.user.departmentId } });
   if (activeCount >= MAX_ACTIVE_COUNTY_ADMINS) {
@@ -233,7 +253,7 @@ superadminRouter.post('/admins/:id/reactivate', ah(async (req, res) => {
   try {
     updated = await prisma.user.update({
       where: { id: admin.id },
-      data: { status: 'PENDING', passwordHash: null, disabledAt: null }
+      data: { status: 'PENDING', passwordHash: null, disabledAt: null, disabledReason: null }
     });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError || err instanceof Prisma.PrismaClientUnknownRequestError) {
@@ -248,6 +268,84 @@ superadminRouter.post('/admins/:id/reactivate', ah(async (req, res) => {
   await writeAudit({ actorId: req.user.id, action: 'ADMIN_REACTIVATE', targetType: 'User', targetId: updated.id, req });
 
   res.json({ ok: true, admin: publicAdmin(updated) });
+}));
+
+// Changes whether someone is staff, an intern or a contract holder, and when an intern's or contract holder's
+// term ends: extending it, renewing one that has ended, or making someone permanent. Every change needs a reason,
+// is written to the audit trail, and starts the 30/14/7-day warnings over when the end moves later. A term that
+// had ended and is renewed brings the account back with its own password (it was a contract ending, not a
+// compromise), as long as a place is free.
+superadminRouter.patch('/admins/:id/term', ah(async (req, res) => {
+  const admin = await findCountyAdmin(req);
+  if (!admin) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  const reason = String(req.body.reason || '').trim().slice(0, 300);
+  if (reason.length < 5) return res.status(400).json({ ok: false, error: 'REASON_REQUIRED', message: 'Say why the term is being changed.' });
+
+  const now = new Date();
+  const accountType = req.body.accountType === undefined ? admin.accountType : req.body.accountType;
+  if (!ACCOUNT_TYPES.includes(accountType)) return res.status(400).json({ ok: false, error: 'INVALID_TERM', message: 'Choose staff, intern or contract.' });
+  const term = checkTerm({ accountType, termEndsAt: req.body.termEndsAt }, { now, start: now });
+  if (term.error) return res.status(400).json({ ok: false, error: 'INVALID_TERM', message: term.error });
+
+  const wasEnded = admin.status === 'DISABLED' && admin.disabledReason === TERM_ENDED;
+  const data = {
+    accountType: term.value.accountType,
+    termEndsAt: term.value.termEndsAt,
+    termStartsAt: term.value.termEndsAt ? (wasEnded ? now : admin.termStartsAt || now) : null
+  };
+  const movedLater = !term.value.termEndsAt || !admin.termEndsAt || term.value.termEndsAt.getTime() > admin.termEndsAt.getTime();
+  if (movedLater) data.termNoticeDays = null;
+
+  let activation = false;
+  if (wasEnded) {
+    const activeCount = await prisma.user.count({ where: { role: 'COUNTY_ADMIN', status: 'ACTIVE', departmentId: req.user.departmentId } });
+    if (activeCount >= MAX_ACTIVE_COUNTY_ADMINS) return res.status(409).json({ ok: false, error: 'COUNTY_CAP_REACHED', activeCount, cap: MAX_ACTIVE_COUNTY_ADMINS });
+    const seats = await adminSeatRefusal(req.user.organisationId);
+    if (seats) return res.status(409).json({ ok: false, error: 'PLAN_LIMIT', message: seats });
+    // Someone who never got as far as setting a password has to be activated first.
+    activation = !admin.passwordHash;
+    Object.assign(data, { status: activation ? 'PENDING' : 'ACTIVE', disabledAt: null, disabledReason: null });
+  }
+
+  let updated;
+  try {
+    updated = await prisma.user.update({ where: { id: admin.id }, data });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError || err instanceof Prisma.PrismaClientUnknownRequestError) {
+      return res.status(409).json({ ok: false, error: 'CONFLICT', message: String(err.message || err) });
+    }
+    throw err;
+  }
+  if (activation) {
+    const raw = await issueToken(updated.id, 'ACTIVATION');
+    const activateUrl = `${baseUrlFor(req.user.organisation)}/activate?token=${encodeURIComponent(raw)}&org=${encodeURIComponent(req.user.organisation.slug)}`;
+    sendActivationEmailBestEffort(updated.email, activateUrl, updated.county, updated.organisationId);
+  }
+  await writeAudit({
+    actorId: req.user.id, action: 'ADMIN_TERM_CHANGED', targetType: 'User', targetId: admin.id,
+    metadata: { reason, from: { accountType: admin.accountType, termEndsAt: admin.termEndsAt }, to: { accountType: updated.accountType, termEndsAt: updated.termEndsAt }, restored: wasEnded },
+    req
+  });
+  res.json({ ok: true, admin: publicAdmin(updated), restored: wasEnded });
+}));
+
+// Gives a leaver's events to the person taking over. Events are listed by owner, county and department
+// together, so the new owner has to be in the same county and department or they would not appear on their
+// list. Payment sheets move only if the new owner may use them; the rest are reported back, not lost.
+superadminRouter.post('/admins/:id/handover', ah(async (req, res) => {
+  const from = await findCountyAdmin(req);
+  if (!from) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  const to = await prisma.user.findFirst({ where: { id: String(req.body.toUserId || ''), role: 'COUNTY_ADMIN', departmentId: { in: req.user.scopeDepartmentIds } } });
+  if (!to || to.id === from.id) return res.status(400).json({ ok: false, error: 'INVALID_TARGET', message: 'Choose the person taking over.' });
+  if (!['ACTIVE', 'PENDING'].includes(to.status) || termOver(to)) {
+    return res.status(409).json({ ok: false, error: 'TARGET_INACTIVE', message: 'The person taking over needs an account that is in use.' });
+  }
+  if (to.county !== from.county || to.departmentId !== from.departmentId) {
+    return res.status(409).json({ ok: false, error: 'DIFFERENT_COUNTY', message: 'The person taking over has to be in the same county and department, or the events would not show on their list.' });
+  }
+  const { moved, skipped } = await handOverEvents(from, to);
+  await writeAudit({ actorId: req.user.id, action: 'ADMIN_EVENTS_HANDED_OVER', targetType: 'User', targetId: from.id, metadata: { from: from.email, to: to.email, moved, skipped }, req });
+  res.json({ ok: true, moved, skipped });
 }));
 
 // Hard delete -- unlike disable, this removes the row entirely so the

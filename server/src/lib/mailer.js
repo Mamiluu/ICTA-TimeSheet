@@ -428,3 +428,28 @@ export async function sendDutyStepEmail(toEmail, d, brandIn = null) {
   `);
   await sendViaBrevo({ to: toEmail, subject: (d.reminder ? 'Reminder: ' : '') + copy.subject, html, brand, kind: 'payment' });
 }
+
+// A heads-up that an intern's or contract holder's access is about to end, or has ended. `forSelf` is true
+// for the person themselves and false for the super admin who looks after them.
+export async function sendTermNoticeEmail(toEmail, d, brandIn = null) {
+  const brand = brandOf(brandIn);
+  const when = new Date(d.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' });
+  const person = d.forSelf ? 'Your' : `${escapeHtml(d.email)}'s`;
+  const left = d.ended
+    ? `${person} access ended on <strong>${when}</strong>.`
+    : `${person} access ends on <strong>${when}</strong>, in ${d.daysLeft} ${d.daysLeft === 1 ? 'day' : 'days'}.`;
+  const next = d.forSelf
+    ? 'Please finish what you are doing and hand your events over to the person taking your place. Nothing you created is deleted: your events and their attendance stay on the system.'
+    : d.ended
+      ? 'The account has been locked. Nothing they created is deleted. Hand their events to another admin from <strong>County admins</strong>, then <strong>More</strong>, or renew the term there if the engagement continues.'
+      : 'Before it ends, hand their events to the person taking over, or extend the term if the engagement is continuing. You can do both from <strong>County admins</strong>, then <strong>More</strong>.';
+  const html = wrapHtml(brand, `
+    <p style="font-size:13.5px;color:#333;">${left}</p>
+    <p style="font-size:13.5px;color:#333;">${next}</p>
+    <p style="font-size:11.5px;color:#888;">${escapeHtml(d.countyLabel || '')}</p>
+  `);
+  const subject = d.ended
+    ? (d.forSelf ? `Your ${brand.orgName} access has ended` : `${d.email}: access has ended`)
+    : (d.forSelf ? `Your ${brand.orgName} access ends in ${d.daysLeft} ${d.daysLeft === 1 ? 'day' : 'days'}` : `${d.email}: access ends in ${d.daysLeft} ${d.daysLeft === 1 ? 'day' : 'days'}`);
+  await sendViaBrevo({ to: toEmail, subject, html, brand, kind: 'term-notice' });
+}
