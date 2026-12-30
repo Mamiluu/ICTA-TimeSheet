@@ -90,6 +90,33 @@
   .access-actions{ display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
   .access-actions button{ margin:0; }
   .note.err{ background:var(--c-accent-wash); border:1px solid #f3b9c3; color:#7a0a1e; }
+
+  /* Engagement: staff, intern or contract, and when a term ends */
+  .seg{ display:inline-flex; border:1px solid var(--c-line-strong, #cfd4de); border-radius:var(--r-md); overflow:hidden; margin:0 0 12px; background:#fff; }
+  .seg button{ margin:0; border:0; border-radius:0; background:transparent; padding:8px 18px; font:inherit; font-size:13.5px; color:var(--c-text); cursor:pointer; }
+  .seg button + button{ border-left:1px solid var(--c-line); }
+  .seg button.on{ background:var(--c-accent); color:#fff; font-weight:600; }
+  .term-chips{ display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; }
+  .term-chips button{ margin:0; padding:4px 11px; border-radius:999px; font-size:12.5px; background:#fff; border:1px solid var(--c-line-strong, #cfd4de); color:var(--c-text); cursor:pointer; }
+  .term-chips button:hover{ background:var(--c-soft); }
+  .app-main .pill.staff{ background:#eef0f3; color:#434a5a; }
+  .app-main .pill.intern{ background:#e8f0fe; color:#1a4fb5; }
+  .app-main .pill.contract{ background:#f3e8ff; color:#6b21a8; }
+  .term-line{ font-size:12.5px; color:var(--c-muted); }
+  .term-line.soon{ color:var(--c-warn); font-weight:600; }
+  .term-line.over{ color:var(--c-accent-dark); font-weight:600; }
+  .adm-county .events{ color:var(--c-muted); }
+
+  /* Quick filters over the admin list */
+  .adm-chips{ display:flex; gap:8px; flex-wrap:wrap; margin:14px 0 2px; }
+  .adm-chips button{ margin:0; display:inline-flex; align-items:center; gap:7px; padding:6px 13px; border-radius:999px; font-size:13px; background:#fff; border:1px solid var(--c-line-strong, #cfd4de); color:var(--c-text); cursor:pointer; }
+  .adm-chips button b{ font-weight:700; font-variant-numeric:tabular-nums; color:var(--c-muted); }
+  .adm-chips button:hover{ background:var(--c-soft); }
+  .adm-chips button.on{ background:var(--c-accent-wash); border-color:var(--c-accent); color:var(--c-accent-dark); font-weight:600; }
+  .adm-chips button.on b{ color:var(--c-accent-dark); }
+  .adm-chips button.warn b{ color:var(--c-warn); }
+  .hand-pick{ display:block; width:100%; margin:6px 0 4px; }
+  .hand-count{ font-size:13px; color:var(--c-muted); margin:0 0 4px; }
 </style>
 
 <div class="preloader" id="preloader" role="status" aria-live="polite" aria-label="Loading">
@@ -186,6 +213,7 @@
           <button type="button" id="refreshBtn">Refresh</button>
           <button type="button" class="primary" data-goto="add">+ Add admin</button>
         </div>
+        <div class="adm-chips" id="admChips" role="group" aria-label="Quick filters"></div>
         <div id="adminsWrap"></div>
       </div>
     </section>
@@ -208,6 +236,20 @@
             <label for="newCounty">County</label>
             <select id="newCounty"><option value="">Select a county…</option></select>
           </div>
+        </div>
+        <div style="max-width:760px; margin-top:2px;">
+          <label>How they are engaged</label>
+          <div class="seg" id="newType" role="group" aria-label="How they are engaged">
+            <button type="button" data-v="STAFF" class="on">Staff</button>
+            <button type="button" data-v="INTERN">Intern</button>
+            <button type="button" data-v="CONTRACT">Contract</button>
+          </div>
+          <div id="newTermBox" hidden>
+            <label for="newTermEnd">Access ends on</label>
+            <input type="date" id="newTermEnd" style="max-width:220px;">
+            <p class="help" id="newTermHelp" style="margin-top:6px;"></p>
+          </div>
+          <p class="help" id="newTypeHint" style="margin:-4px 0 14px;" hidden></p>
         </div>
         <div style="max-width:760px; margin-top:2px;">
           <label for="newAccess">What they can use</label>
@@ -282,6 +324,47 @@
       </div>
       <p class="note err" id="accessError" style="display:none;"></p>
       <div class="access-actions"><button type="button" id="accessCancel">Cancel</button><button type="button" class="primary" id="accessSave">Save</button></div>
+    </dialog>
+
+    <dialog class="access-dialog" id="termDialog" aria-labelledby="termTitle">
+      <h3 id="termTitle">Term &amp; type</h3>
+      <p class="who" id="termWho"></p>
+      <div class="seg" id="termType" role="group" aria-label="How they are engaged">
+        <button type="button" data-v="STAFF">Staff</button>
+        <button type="button" data-v="INTERN">Intern</button>
+        <button type="button" data-v="CONTRACT">Contract</button>
+      </div>
+      <div id="termDateBox">
+        <label for="termEnd" style="display:block; font-weight:700; font-size:12.5px; margin-bottom:4px;">Access ends on</label>
+        <input type="date" id="termEnd" style="max-width:220px;">
+        <div class="term-chips" id="termQuick" style="margin-top:8px;">
+          <button type="button" data-m="3">+ 3 months</button>
+          <button type="button" data-m="6">+ 6 months</button>
+          <button type="button" data-m="12">+ 12 months</button>
+        </div>
+      </div>
+      <p class="help" id="termNote" style="margin:0 0 10px;"></p>
+      <label for="termReason" style="display:block; font-weight:700; font-size:12.5px; margin-bottom:4px;">Why (kept in the audit trail)</label>
+      <div class="term-chips" id="termWhy">
+        <button type="button">Internship extended</button>
+        <button type="button">Contract renewed</button>
+        <button type="button">Made permanent</button>
+        <button type="button">Dates entered wrongly</button>
+      </div>
+      <input type="text" id="termReason" maxlength="300" autocomplete="off" placeholder="For example: internship extended by 6 months">
+      <p class="note err" id="termError" style="display:none;"></p>
+      <div class="access-actions"><button type="button" id="termCancel">Cancel</button><button type="button" class="primary" id="termSave">Save</button></div>
+    </dialog>
+
+    <dialog class="access-dialog" id="handDialog" aria-labelledby="handTitle">
+      <h3 id="handTitle">Hand over events</h3>
+      <p class="who" id="handWho"></p>
+      <p class="hand-count" id="handCount"></p>
+      <label for="handTo" style="display:block; font-weight:700; font-size:12.5px; margin-bottom:4px;">Who is taking over</label>
+      <select id="handTo" class="hand-pick"></select>
+      <p class="help" id="handNote" style="margin:6px 0 0;">Their events and everyone who signed on them move across. The person taking over has to be in the same county, so the events show on their list. It is written to the audit trail.</p>
+      <p class="note err" id="handError" style="display:none;"></p>
+      <div class="access-actions"><button type="button" id="handCancel">Cancel</button><button type="button" class="primary" id="handSave">Hand over</button></div>
     </dialog>
 
     <p class="footer-note">© 2026 Asya Hafidh. All rights reserved.</p>
