@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2026 Asya Hafidh <msanifuasiya@gmail.com>. All Rights Reserved.
+// Copyright (c) 2026 Asya Hafidh <msanifuasiya@gmail.com>. All Rights Reserved.
 // Proprietary and confidential. See LICENSE in the repository root.
 
 import { test, describe } from 'node:test';
@@ -26,9 +26,15 @@ describe('publicUser', () => {
       paymentRole: null,
       department: { id: 'd1', name: 'Finance & Accounting' },
       organisation: null,
-      modules: ['ATTENDANCE', 'PAYMENT', 'DOOR_SCAN', 'CERTIFICATES']
+      modules: ['ATTENDANCE', 'PAYMENT', 'DOOR_SCAN', 'CERTIFICATES'],
+      term: null
     });
     assert.doesNotMatch(JSON.stringify(v), /secret-hash|slug/);
+  });
+
+  test('an intern or contract holder is told when their access ends', () => {
+    const end = new Date('2027-03-14T20:59:59Z');
+    assert.deepEqual(publicUser({ ...user, accountType: 'INTERN', termEndsAt: end }).term, { type: 'INTERN', endsAt: end });
   });
 
   test('a county admin carries the access the super admin granted', () => {

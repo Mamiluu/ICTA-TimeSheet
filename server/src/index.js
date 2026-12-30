@@ -21,6 +21,7 @@ import { publicRouter } from './routes/public.js';
 import { screenRouter } from './routes/screen.js';
 import { startAnchorJob } from './lib/anchor.js';
 import { startReminderJob } from './lib/dutyReminders.js';
+import { startTermJob } from './lib/terms.js';
 import { bootstrapPlatformAdmin, bootstrapOwner } from './lib/bootstrapPlatformAdmin.js';
 import { logger, requestLogger, logRequestError, newErrorRef } from './lib/logger.js';
 
@@ -137,6 +138,7 @@ app.listen(port, () => {
   logger.info('server listening', { port });
   startAnchorJob();
   startReminderJob();
+  startTermJob();
   bootstrapOwner().catch((err) => logger.error('owner bootstrap failed', { stack: err.stack }));
   bootstrapPlatformAdmin().catch((err) => logger.error('platform admin bootstrap failed', { stack: err.stack }));
 });

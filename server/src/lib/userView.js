@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2026 Asya Hafidh <msanifuasiya@gmail.com>. All Rights Reserved.
+// Copyright (c) 2026 Asya Hafidh <msanifuasiya@gmail.com>. All Rights Reserved.
 // Proprietary and confidential. See LICENSE in the repository root.
 
 // What the browser is told about a signed-in account: who they are, their role,
@@ -20,7 +20,9 @@ export function publicUser(u) {
     department: u.department ? { id: u.department.id, name: u.department.name } : null,
     organisation: u.organisation ? { id: u.organisation.id, name: u.organisation.name, shortName: u.organisation.shortName } : null,
     // What the organisation has switched on, so the pages can leave out what is not theirs.
-    modules: u.organisation && Array.isArray(u.organisation.modules) ? u.organisation.modules : MODULE_KEYS
+    modules: u.organisation && Array.isArray(u.organisation.modules) ? u.organisation.modules : MODULE_KEYS,
+    // For an intern or contract holder: when their access ends, so their own pages can say so ahead of time.
+    term: u.termEndsAt ? { type: u.accountType, endsAt: u.termEndsAt } : null
   };
 }
 
