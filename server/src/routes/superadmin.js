@@ -13,7 +13,7 @@ import { KENYA_COUNTIES, MAX_ACTIVE_COUNTY_ADMINS } from '../lib/constants.js';
 import { pagedAudit } from '../lib/auditPage.js';
 import { ACCESS_LEVELS, PAYMENT_ROLES } from '../lib/duty.js';
 import { checkTerm, termOver, ACCOUNT_TYPES } from '../lib/termRules.js';
-import { handOverEvents, lockEndedAccount, TERM_ENDED } from '../lib/terms.js';
+import { handOverEvents, lockEndedAccount, mailSupervisor, TERM_ENDED } from '../lib/terms.js';
 import { brandForOrgId, emailBrand } from '../lib/brand.js';
 import { baseUrlFor } from '../lib/tenantHost.js';
 import { adminSeatRefusal } from '../lib/orgPlan.js';
@@ -276,7 +276,7 @@ superadminRouter.post('/admins/:id/reactivate', ah(async (req, res) => {
 // reason, is written to the audit trail, and starts the 30/14/7-day warnings over when the end moves later.
 // A term that had ended and is renewed brings the account back with its own password (it was a contract ending,
 // not a compromise), as long as a place is free. Returns { status, body } so the single and the bulk routes share it.
-async function changeTerm(req, admin, input) {
+async function changeTerm(req, admin, input, { batch = false } = {}) {
   const now = new Date();
   const reason = String(input.reason || '').trim().slice(0, 300);
   if (reason.length < 5) return { status: 400, body: { ok: false, error: 'REASON_REQUIRED', message: 'Say why the term is being changed.' } };
@@ -320,7 +320,9 @@ async function changeTerm(req, admin, input) {
   // A term that is already over locks the account now, and the person (and whoever looks after them) is told
   // that their access has ended. Their events stay, and can be handed over next.
   if (pastEnd && ['ACTIVE', 'PENDING'].includes(updated.status)) {
-    await lockEndedAccount(updated, now);
+    // Saved on its own, the person and the super admin are both emailed. Saved as part of a group, only the person
+    // is, and the route sends the super admin one summary for the lot.
+    await lockEndedAccount(updated, now, { notify: batch ? 'self' : 'both' });
     updated = await prisma.user.findUnique({ where: { id: admin.id } });
   }
   if (activation) {
@@ -357,10 +359,16 @@ superadminRouter.post('/admins/term-bulk', ah(async (req, res) => {
   const found = await prisma.user.findMany({ where: { id: { in: ids }, role: 'COUNTY_ADMIN', departmentId: { in: req.user.scopeDepartmentIds } } });
   let changed = 0, locked = 0;
   const failed = [];
+  const lockedNow = [];
   for (const admin of found) {
-    const out = await changeTerm(req, admin, req.body);
-    if (out.body.ok) { changed += 1; if (out.body.locked) locked += 1; } else failed.push({ email: admin.email, message: out.body.message || out.body.error });
+    const out = await changeTerm(req, admin, req.body, { batch: true });
+    if (out.body.ok) {
+      changed += 1;
+      if (out.body.locked) { locked += 1; lockedNow.push(await prisma.user.findUnique({ where: { id: admin.id } })); }
+    } else failed.push({ email: admin.email, message: out.body.message || out.body.error });
   }
+  // One email to whoever saved the group, listing everyone who locked, instead of one per person.
+  if (lockedNow.length) mailSupervisor(req.user.email, lockedNow).catch((err) => logger.error('term summary failed', { stack: err.stack }));
   if (found.length < ids.length) failed.push({ email: '(not found)', message: `${ids.length - found.length} selected account${ids.length - found.length === 1 ? ' was' : 's were'} not found.` });
   res.json({ ok: true, changed, locked, failed });
 }));

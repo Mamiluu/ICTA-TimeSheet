@@ -429,6 +429,21 @@ export async function sendDutyStepEmail(toEmail, d, brandIn = null) {
   await sendViaBrevo({ to: toEmail, subject: (d.reminder ? 'Reminder: ' : '') + copy.subject, html, brand, kind: 'payment' });
 }
 
+// One email to a super admin when several accounts have locked together (a cohort whose contracts ended), in
+// place of one email each. d.accounts lists each account's email, county and the date its term ended.
+export async function sendTermSummaryEmail(toEmail, d, brandIn = null) {
+  const brand = brandOf(brandIn);
+  const day = (x) => new Date(x).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Nairobi' });
+  const rows = d.accounts.map((a) => `<tr><td style="padding:5px 12px 5px 0;font-size:13px;color:#222;">${escapeHtml(a.email)}</td><td style="padding:5px 12px 5px 0;font-size:13px;color:#555;">${escapeHtml(a.county || '')}</td><td style="padding:5px 0;font-size:13px;color:#555;white-space:nowrap;">ended ${day(a.endsAt)}</td></tr>`).join('');
+  const n = d.accounts.length;
+  const html = wrapHtml(brand, `
+    <p style="font-size:13.5px;color:#333;"><strong>${n} accounts</strong> have been locked because their terms ended. Each person has been emailed.</p>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="margin:14px 0;">${rows}</table>
+    <p style="font-size:13.5px;color:#333;">Nothing they created is deleted. Hand each person's events to whoever takes over from <strong>County admins</strong>, then <strong>More</strong>, or renew a term there if the engagement continues.</p>
+  `);
+  await sendViaBrevo({ to: toEmail, subject: `${n} accounts locked: terms ended`, html, brand, kind: 'term-summary' });
+}
+
 // A heads-up that an intern's or contract holder's access is about to end, or has ended. `forSelf` is true
 // for the person themselves and false for the super admin who looks after them.
 export async function sendTermNoticeEmail(toEmail, d, brandIn = null) {
