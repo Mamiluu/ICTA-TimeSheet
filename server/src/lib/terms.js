@@ -16,7 +16,7 @@ export const TERM_ENDED = 'TERM_ENDED';
 
 // Locks one account whose term has ended, ends its sessions, and records it. Safe to call twice: only the
 // call that actually changes the account writes the entry. Returns true when this call did the locking.
-export async function lockEndedAccount(user, now = new Date()) {
+export async function lockEndedAccount(user, now = new Date(), { notify = true } = {}) {
   const changed = await prisma.user.updateMany({
     where: { id: user.id, status: { in: ['ACTIVE', 'PENDING'] }, termEndsAt: { lte: now } },
     data: { status: 'DISABLED', disabledAt: now, disabledReason: TERM_ENDED }
@@ -32,7 +32,7 @@ export async function lockEndedAccount(user, now = new Date()) {
     metadata: { email: user.email, accountType: user.accountType, termEndsAt: user.termEndsAt }
   });
   // The super admin who looks after them hears about it too (best effort, like every notice).
-  noticeFor(user, { ended: true }).catch((err) => logger.error('term notice failed', { stack: err.stack }));
+  if (notify) noticeFor(user, { ended: true }).catch((err) => logger.error('term notice failed', { stack: err.stack }));
   return true;
 }
 

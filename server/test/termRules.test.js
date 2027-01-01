@@ -68,7 +68,7 @@ describe('warnings before the end', () => {
 describe('checking what a super admin asked for', () => {
   const now = at('2026-12-30T09:00:00Z');
   test('staff have no end date, whatever was sent', () => {
-    assert.deepEqual(checkTerm({ accountType: 'STAFF', termEndsAt: '2027-05-01' }, { now }).value, { accountType: 'STAFF', termEndsAt: null });
+    assert.deepEqual(checkTerm({ accountType: 'STAFF', termEndsAt: '2027-05-01' }, { now }).value, { accountType: 'STAFF', termStartsAt: null, termEndsAt: null });
   });
   test('an intern with no date gets a year', () => {
     const r = checkTerm({ accountType: 'INTERN' }, { now });
@@ -86,5 +86,23 @@ describe('checking what a super admin asked for', () => {
     assert.ok(checkTerm({ accountType: 'INTERN', termEndsAt: 'soon' }, { now }).error);
     assert.ok(checkTerm({ accountType: 'INTERN', termEndsAt: '2031-01-01' }, { now }).error);
     assert.ok(checkTerm({ accountType: 'VOLUNTEER' }, { now }).error);
+  });
+});
+
+describe('recording a term that has already run', () => {
+  const now = at('2027-01-01T09:00:00Z');
+  test('a past end date is refused unless the caller says it is a recorded term', () => {
+    assert.ok(checkTerm({ accountType: 'INTERN', termEndsAt: '2026-12-15' }, { now }).error);
+    const r = checkTerm({ accountType: 'INTERN', termStartsAt: '2025-12-01', termEndsAt: '2026-12-15' }, { now, allowPast: true });
+    assert.equal(r.value.termEndsAt.toISOString(), '2026-12-15T20:59:59.000Z');
+    assert.equal(r.value.termStartsAt.toISOString(), '2025-11-30T21:00:00.000Z');
+  });
+  test('the start has to come before the end, and cannot be in the future', () => {
+    assert.ok(checkTerm({ accountType: 'INTERN', termStartsAt: '2026-12-20', termEndsAt: '2026-12-15' }, { now, allowPast: true }).error);
+    assert.ok(checkTerm({ accountType: 'INTERN', termStartsAt: '2027-03-01', termEndsAt: '2027-09-01' }, { now }).error);
+  });
+  test('no start given leaves it to the caller; staff clear both dates', () => {
+    assert.equal(checkTerm({ accountType: 'INTERN', termEndsAt: '2027-06-01' }, { now }).value.termStartsAt, undefined);
+    assert.deepEqual(checkTerm({ accountType: 'STAFF', termStartsAt: '2025-01-01', termEndsAt: '2026-01-01' }, { now, allowPast: true }).value, { accountType: 'STAFF', termStartsAt: null, termEndsAt: null });
   });
 });

@@ -13,7 +13,7 @@ import { KENYA_COUNTIES, MAX_ACTIVE_COUNTY_ADMINS } from '../lib/constants.js';
 import { pagedAudit } from '../lib/auditPage.js';
 import { ACCESS_LEVELS, PAYMENT_ROLES } from '../lib/duty.js';
 import { checkTerm, termOver, ACCOUNT_TYPES } from '../lib/termRules.js';
-import { handOverEvents, TERM_ENDED } from '../lib/terms.js';
+import { handOverEvents, lockEndedAccount, TERM_ENDED } from '../lib/terms.js';
 import { brandForOrgId, emailBrand } from '../lib/brand.js';
 import { baseUrlFor } from '../lib/tenantHost.js';
 import { adminSeatRefusal } from '../lib/orgPlan.js';
@@ -271,37 +271,38 @@ superadminRouter.post('/admins/:id/reactivate', ah(async (req, res) => {
 }));
 
 // Changes whether someone is staff, an intern or a contract holder, and when an intern's or contract holder's
-// term ends: extending it, renewing one that has ended, or making someone permanent. Every change needs a reason,
-// is written to the audit trail, and starts the 30/14/7-day warnings over when the end moves later. A term that
-// had ended and is renewed brings the account back with its own password (it was a contract ending, not a
-// compromise), as long as a place is free.
-superadminRouter.patch('/admins/:id/term', ah(async (req, res) => {
-  const admin = await findCountyAdmin(req);
-  if (!admin) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
-  const reason = String(req.body.reason || '').trim().slice(0, 300);
-  if (reason.length < 5) return res.status(400).json({ ok: false, error: 'REASON_REQUIRED', message: 'Say why the term is being changed.' });
-
+// term starts and ends: extending it, renewing one that has ended, making someone permanent, or recording a term
+// that has already run (an internship that ended last month, so the account locks now). Every change needs a
+// reason, is written to the audit trail, and starts the 30/14/7-day warnings over when the end moves later.
+// A term that had ended and is renewed brings the account back with its own password (it was a contract ending,
+// not a compromise), as long as a place is free. Returns { status, body } so the single and the bulk routes share it.
+async function changeTerm(req, admin, input) {
   const now = new Date();
-  const accountType = req.body.accountType === undefined ? admin.accountType : req.body.accountType;
-  if (!ACCOUNT_TYPES.includes(accountType)) return res.status(400).json({ ok: false, error: 'INVALID_TERM', message: 'Choose staff, intern or contract.' });
-  const term = checkTerm({ accountType, termEndsAt: req.body.termEndsAt }, { now, start: now });
-  if (term.error) return res.status(400).json({ ok: false, error: 'INVALID_TERM', message: term.error });
+  const reason = String(input.reason || '').trim().slice(0, 300);
+  if (reason.length < 5) return { status: 400, body: { ok: false, error: 'REASON_REQUIRED', message: 'Say why the term is being changed.' } };
+  const accountType = input.accountType === undefined ? admin.accountType : input.accountType;
+  if (!ACCOUNT_TYPES.includes(accountType)) return { status: 400, body: { ok: false, error: 'INVALID_TERM', message: 'Choose staff, intern or contract.' } };
+  const term = checkTerm({ accountType, termEndsAt: input.termEndsAt, termStartsAt: input.termStartsAt }, { now, start: now, allowPast: input.confirmPast === true });
+  if (term.error) return { status: 400, body: { ok: false, error: 'INVALID_TERM', message: term.error } };
 
+  const endsAt = term.value.termEndsAt;
+  const pastEnd = !!endsAt && endsAt.getTime() <= now.getTime();
   const wasEnded = admin.status === 'DISABLED' && admin.disabledReason === TERM_ENDED;
+  const restore = wasEnded && !pastEnd;
   const data = {
     accountType: term.value.accountType,
-    termEndsAt: term.value.termEndsAt,
-    termStartsAt: term.value.termEndsAt ? (wasEnded ? now : admin.termStartsAt || now) : null
+    termEndsAt: endsAt,
+    termStartsAt: endsAt ? (term.value.termStartsAt || (restore ? now : admin.termStartsAt || now)) : null
   };
-  const movedLater = !term.value.termEndsAt || !admin.termEndsAt || term.value.termEndsAt.getTime() > admin.termEndsAt.getTime();
+  const movedLater = !endsAt || !admin.termEndsAt || endsAt.getTime() > admin.termEndsAt.getTime();
   if (movedLater) data.termNoticeDays = null;
 
   let activation = false;
-  if (wasEnded) {
+  if (restore) {
     const activeCount = await prisma.user.count({ where: { role: 'COUNTY_ADMIN', status: 'ACTIVE', departmentId: req.user.departmentId } });
-    if (activeCount >= MAX_ACTIVE_COUNTY_ADMINS) return res.status(409).json({ ok: false, error: 'COUNTY_CAP_REACHED', activeCount, cap: MAX_ACTIVE_COUNTY_ADMINS });
+    if (activeCount >= MAX_ACTIVE_COUNTY_ADMINS) return { status: 409, body: { ok: false, error: 'COUNTY_CAP_REACHED', activeCount, cap: MAX_ACTIVE_COUNTY_ADMINS } };
     const seats = await adminSeatRefusal(req.user.organisationId);
-    if (seats) return res.status(409).json({ ok: false, error: 'PLAN_LIMIT', message: seats });
+    if (seats) return { status: 409, body: { ok: false, error: 'PLAN_LIMIT', message: seats } };
     // Someone who never got as far as setting a password has to be activated first.
     activation = !admin.passwordHash;
     Object.assign(data, { status: activation ? 'PENDING' : 'ACTIVE', disabledAt: null, disabledReason: null });
@@ -312,9 +313,15 @@ superadminRouter.patch('/admins/:id/term', ah(async (req, res) => {
     updated = await prisma.user.update({ where: { id: admin.id }, data });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError || err instanceof Prisma.PrismaClientUnknownRequestError) {
-      return res.status(409).json({ ok: false, error: 'CONFLICT', message: String(err.message || err) });
+      return { status: 409, body: { ok: false, error: 'CONFLICT', message: String(err.message || err) } };
     }
     throw err;
+  }
+  // A term that is already over locks the account now, quietly: the person is not emailed about something
+  // that happened months ago. Their events stay, and can be handed over next.
+  if (pastEnd && ['ACTIVE', 'PENDING'].includes(updated.status)) {
+    await lockEndedAccount(updated, now, { notify: false });
+    updated = await prisma.user.findUnique({ where: { id: admin.id } });
   }
   if (activation) {
     const raw = await issueToken(updated.id, 'ACTIVATION');
@@ -323,12 +330,40 @@ superadminRouter.patch('/admins/:id/term', ah(async (req, res) => {
   }
   await writeAudit({
     actorId: req.user.id, action: 'ADMIN_TERM_CHANGED', targetType: 'User', targetId: admin.id,
-    metadata: { reason, from: { accountType: admin.accountType, termEndsAt: admin.termEndsAt }, to: { accountType: updated.accountType, termEndsAt: updated.termEndsAt }, restored: wasEnded },
+    metadata: {
+      reason,
+      from: { accountType: admin.accountType, termStartsAt: admin.termStartsAt, termEndsAt: admin.termEndsAt },
+      to: { accountType: updated.accountType, termStartsAt: updated.termStartsAt, termEndsAt: updated.termEndsAt },
+      restored: restore,
+      recordedAfterTheFact: pastEnd
+    },
     req
   });
-  res.json({ ok: true, admin: publicAdmin(updated), restored: wasEnded });
+  return { status: 200, body: { ok: true, admin: publicAdmin(updated), restored: restore, locked: pastEnd && updated.status === 'DISABLED' } };
+}
+
+superadminRouter.patch('/admins/:id/term', ah(async (req, res) => {
+  const admin = await findCountyAdmin(req);
+  if (!admin) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  const out = await changeTerm(req, admin, req.body);
+  res.status(out.status).json(out.body);
 }));
 
+// The same change for several people at once (a whole cohort of interns whose contracts ended together).
+// Each person is handled on their own, so one that cannot be changed is reported without stopping the rest.
+superadminRouter.post('/admins/term-bulk', ah(async (req, res) => {
+  const ids = Array.isArray(req.body.ids) ? [...new Set(req.body.ids.map(String))].slice(0, 100) : [];
+  if (!ids.length) return res.status(400).json({ ok: false, error: 'NOTHING_SELECTED', message: 'Choose at least one admin.' });
+  const found = await prisma.user.findMany({ where: { id: { in: ids }, role: 'COUNTY_ADMIN', departmentId: { in: req.user.scopeDepartmentIds } } });
+  let changed = 0, locked = 0;
+  const failed = [];
+  for (const admin of found) {
+    const out = await changeTerm(req, admin, req.body);
+    if (out.body.ok) { changed += 1; if (out.body.locked) locked += 1; } else failed.push({ email: admin.email, message: out.body.message || out.body.error });
+  }
+  if (found.length < ids.length) failed.push({ email: '(not found)', message: `${ids.length - found.length} selected account${ids.length - found.length === 1 ? ' was' : 's were'} not found.` });
+  res.json({ ok: true, changed, locked, failed });
+}));
 // Gives a leaver's events to the person taking over. Events are listed by owner, county and department
 // together, so the new owner has to be in the same county and department or they would not appear on their
 // list. Payment sheets move only if the new owner may use them; the rest are reported back, not lost.

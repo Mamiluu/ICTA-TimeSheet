@@ -115,6 +115,13 @@
   .adm-chips button.on{ background:var(--c-accent-wash); border-color:var(--c-accent); color:var(--c-accent-dark); font-weight:600; }
   .adm-chips button.on b{ color:var(--c-accent-dark); }
   .adm-chips button.warn b{ color:var(--c-warn); }
+  .pick-bar{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:12px 0 0; padding:10px 14px; border:1px solid var(--c-accent); border-radius:var(--r-md); background:var(--c-accent-wash); }
+  .pick-bar[hidden]{ display:none; }
+  .pick-bar .spacer{ flex:1; }
+  .pick-bar button{ margin:0; }
+  .pick-all{ display:inline-flex; align-items:center; gap:7px; font-weight:400; font-size:13px; margin:0; }
+  .pick-all input, .adm-pick{ width:auto; margin:0; accent-color:var(--c-accent); }
+  .adm-pick{ flex:none; width:17px; height:17px; }
   .hand-pick{ display:block; width:100%; margin:6px 0 4px; }
   .hand-count{ font-size:13px; color:var(--c-muted); margin:0 0 4px; }
 </style>
@@ -214,6 +221,13 @@
           <button type="button" class="primary" data-goto="add">+ Add admin</button>
         </div>
         <div class="adm-chips" id="admChips" role="group" aria-label="Quick filters"></div>
+        <div class="pick-bar" id="pickBar" hidden>
+          <label class="pick-all"><input type="checkbox" id="pickAll"> <span>Select all shown</span></label>
+          <strong id="pickCount"></strong>
+          <span class="spacer"></span>
+          <button type="button" class="primary" id="pickTerm">Set term &amp; type…</button>
+          <button type="button" id="pickClear">Clear</button>
+        </div>
         <div id="adminsWrap"></div>
       </div>
     </section>
@@ -335,8 +349,16 @@
         <button type="button" data-v="CONTRACT">Contract</button>
       </div>
       <div id="termDateBox">
-        <label for="termEnd" style="display:block; font-weight:700; font-size:12.5px; margin-bottom:4px;">Access ends on</label>
-        <input type="date" id="termEnd" style="max-width:220px;">
+        <div style="display:flex; gap:14px; flex-wrap:wrap;">
+          <div>
+            <label for="termStart" style="display:block; font-weight:700; font-size:12.5px; margin-bottom:4px;">Started on</label>
+            <input type="date" id="termStart" style="max-width:190px;">
+          </div>
+          <div>
+            <label for="termEnd" style="display:block; font-weight:700; font-size:12.5px; margin-bottom:4px;">Access ends on</label>
+            <input type="date" id="termEnd" style="max-width:190px;">
+          </div>
+        </div>
         <div class="term-chips" id="termQuick" style="margin-top:8px;">
           <button type="button" data-m="3">+ 3 months</button>
           <button type="button" data-m="6">+ 6 months</button>
@@ -344,6 +366,7 @@
         </div>
       </div>
       <p class="help" id="termNote" style="margin:0 0 10px;"></p>
+      <p class="note err" id="termPast" style="display:none; margin:0 0 10px;"></p>
       <label for="termReason" style="display:block; font-weight:700; font-size:12.5px; margin-bottom:4px;">Why (kept in the audit trail)</label>
       <div class="term-chips" id="termWhy">
         <button type="button">Internship extended</button>
@@ -619,6 +642,9 @@
     var row = el('article', 'adm-row is-' + a.status.toLowerCase());
 
     var who = el('div', 'adm-who');
+    var pick = el('input', 'adm-pick'); pick.type = 'checkbox'; pick.checked = !!picked[a.id]; pick.setAttribute('aria-label', 'Select ' + a.email);
+    pick.addEventListener('change', function(){ if(pick.checked) picked[a.id] = true; else delete picked[a.id]; syncPickBar(); });
+    who.appendChild(pick);
     who.appendChild(el('span', 'adm-avatar', (a.email || '?').charAt(0).toUpperCase()));
     var text = el('div'); text.style.minWidth = '0';
     var em = el('div', 'adm-email', a.email); em.title = a.email;
@@ -708,6 +734,22 @@
     { key: 'idle', label: 'Not signed in for 90 days', test: inactive90 }
   ];
   var quickKey = 'all';
+  var picked = {};
+  var shownIds = [];
+  function pickedIds(){ return Object.keys(picked).filter(function(id){ return adminsCache.some(function(a){ return a.id === id; }); }); }
+  function syncPickBar(){
+    var ids = pickedIds();
+    document.getElementById('pickBar').hidden = !ids.length;
+    document.getElementById('pickCount').textContent = ids.length + (ids.length === 1 ? ' selected' : ' selected');
+    document.getElementById('pickAll').checked = shownIds.length > 0 && shownIds.every(function(id){ return picked[id]; });
+  }
+  document.getElementById('pickAll').addEventListener('change', function(){
+    var on = this.checked;
+    shownIds.forEach(function(id){ if(on) picked[id] = true; else delete picked[id]; });
+    renderAdmins();
+  });
+  document.getElementById('pickClear').addEventListener('click', function(){ picked = {}; renderAdmins(); });
+  document.getElementById('pickTerm').addEventListener('click', function(){ openTermDialog(null); });
   var admChips = document.getElementById('admChips');
   function renderChips(){
     admChips.textContent = '';
@@ -732,7 +774,9 @@
       if(!quick.test(a)) return false;
       return !q || (a.email + ' ' + a.county).toLowerCase().indexOf(q) !== -1;
     });
+    shownIds = shown.map(function(a){ return a.id; });
     adminsWrap.textContent = '';
+    syncPickBar();
     if(!adminsCache.length){ adminsWrap.appendChild(el('p', 'empty', 'No county admins created yet.')); return; }
     if(!shown.length){ adminsWrap.appendChild(el('p', 'empty', 'No admins match.')); return; }
     var list = el('div', 'adm-list');
@@ -868,45 +912,69 @@
     }).catch(function(){ btn.disabled = false; err.textContent = 'Network error — could not reach the backend.'; err.style.display = ''; });
   });
 
-  // --- Term & type: set, extend or renew ---
+  // --- Term & type: set, extend, renew, or record a term that has already ended (one person, or several) ---
   var termDialog = document.getElementById('termDialog');
-  var termTarget = null, termTypeNow = 'STAFF';
+  var termTarget = null, termBulk = null, termTypeNow = 'STAFF';
   var termEnd = document.getElementById('termEnd');
+  var termStart = document.getElementById('termStart');
   var termReason = document.getElementById('termReason');
   function openDlg(d){ if(d.showModal) d.showModal(); else d.setAttribute('open', ''); }
   function closeDlg(d){ if(d.close) d.close(); else d.removeAttribute('open'); }
+  function termIsEnded(a){ return !!a && a.status === 'DISABLED' && a.disabledReason === 'TERM_ENDED'; }
+  // Tells the person, in words, what the chosen dates will do, before they press Save.
+  function syncTermNote(){
+    var note = document.getElementById('termNote'), past = document.getElementById('termPast');
+    var ended = termIsEnded(termTarget);
+    past.style.display = 'none';
+    if(termTypeNow === 'STAFF'){ note.textContent = 'Staff have no end date. Their access stays until someone switches it off.'; return; }
+    note.textContent = ended ? 'Renewing brings the account back with the same password. Their events are still where they left them.' : 'The account locks itself at the end of that day. Nothing they created is deleted.';
+    if(termEnd.value && new Date(termEnd.value + 'T23:59:59+03:00').getTime() <= Date.now()){
+      past.textContent = 'That date has already passed. Saving records the term as ended and locks ' + (termBulk ? 'these accounts' : 'the account') + ' now, without emailing anyone. Nothing is deleted, and you can hand their events over next.';
+      past.style.display = '';
+    }
+  }
   function setTermType(v){
     termTypeNow = v;
     Array.prototype.forEach.call(document.querySelectorAll('#termType button'), function(b){ b.classList.toggle('on', b.getAttribute('data-v') === v); });
     document.getElementById('termDateBox').hidden = v === 'STAFF';
-    var ended = termTarget && termTarget.status === 'DISABLED' && termTarget.disabledReason === 'TERM_ENDED';
-    document.getElementById('termNote').textContent = v === 'STAFF'
-      ? 'Staff have no end date. Their access stays until someone switches it off.'
-      : ended ? 'Renewing brings the account back with the same password. Their events are still where they left them.'
-      : 'The account locks itself at the end of that day. Nothing they created is deleted.';
+    syncTermNote();
   }
+  // a = one admin, or null for the ones ticked in the list.
   function openTermDialog(a){
-    termTarget = a;
-    var ended = a.status === 'DISABLED' && a.disabledReason === 'TERM_ENDED';
-    document.getElementById('termTitle').textContent = ended ? 'Renew term' : 'Term & type';
-    document.getElementById('termWho').textContent = a.email + ' · ' + a.county + ' County' + (a.termEndsAt ? ' · ' + (ended ? 'ended ' : 'ends ') + fmtDay(a.termEndsAt) : '');
+    termTarget = a; termBulk = a ? null : pickedIds();
+    if(!a && !termBulk.length) return;
+    var ended = termIsEnded(a);
+    document.getElementById('termTitle').textContent = a ? (ended ? 'Renew term' : 'Term & type') : 'Term & type for ' + termBulk.length + (termBulk.length === 1 ? ' admin' : ' admins');
+    document.getElementById('termWho').textContent = a
+      ? a.email + ' · ' + a.county + ' County' + (a.termEndsAt ? ' · ' + (ended ? 'ended ' : 'ends ') + fmtDay(a.termEndsAt) : '')
+      : adminsCache.filter(function(x){ return picked[x.id]; }).slice(0, 3).map(function(x){ return x.email; }).join(', ') + (termBulk.length > 3 ? ' and ' + (termBulk.length - 3) + ' more' : '');
     document.getElementById('termError').style.display = 'none';
     termReason.value = '';
-    var start = a.termEndsAt && !ended ? new Date(a.termEndsAt) : new Date();
-    termEnd.min = isoDate(new Date());
-    termEnd.value = a.termEndsAt && !ended ? isoDate(new Date(a.termEndsAt)) : isoDate(plusMonths(new Date(), 12));
-    termEnd.setAttribute('data-from', isoDate(start));
-    setTermType(a.accountType && a.accountType !== 'STAFF' ? a.accountType : (ended ? 'INTERN' : 'INTERN'));
-    if((a.accountType || 'STAFF') === 'STAFF' && !ended) setTermType('STAFF');
+    termEnd.removeAttribute('min');
+    termStart.value = a && a.termStartsAt ? isoDate(new Date(a.termStartsAt)) : '';
+    termEnd.value = a && a.termEndsAt && !ended ? isoDate(new Date(a.termEndsAt)) : '';
+    termEnd.setAttribute('data-from', a && a.termEndsAt && !ended ? isoDate(new Date(a.termEndsAt)) : isoDate(new Date()));
+    // A single running account keeps its type; everyone else starts on Intern, since that is what is being recorded.
+    setTermType(a ? ((a.accountType || 'STAFF') !== 'STAFF' ? a.accountType : (ended ? 'INTERN' : 'STAFF')) : 'INTERN');
     openDlg(termDialog);
   }
   Array.prototype.forEach.call(document.querySelectorAll('#termType button'), function(b){ b.addEventListener('click', function(){ setTermType(b.getAttribute('data-v')); }); });
+  // An intern's year: picking the end fills in a start twelve months before it, unless one was typed.
+  termEnd.addEventListener('change', function(){
+    if(termTypeNow === 'INTERN' && termEnd.value && !termStart.value){
+      var e = new Date(termEnd.value + 'T12:00:00');
+      var s = plusMonths(e, -12); s.setDate(s.getDate() + 1);
+      termStart.value = isoDate(s);
+    }
+    syncTermNote();
+  });
   // "+ 3 months" counts from the current end if it is still ahead, otherwise from today.
   Array.prototype.forEach.call(document.querySelectorAll('#termQuick button'), function(b){
     b.addEventListener('click', function(){
       var from = new Date(termEnd.getAttribute('data-from') + 'T12:00:00');
       if(from < new Date()) from = new Date();
       termEnd.value = isoDate(plusMonths(from, Number(b.getAttribute('data-m'))));
+      syncTermNote();
     });
   });
   Array.prototype.forEach.call(document.querySelectorAll('#termWhy button'), function(b){ b.addEventListener('click', function(){ termReason.value = b.textContent; }); });
@@ -916,8 +984,12 @@
     err.style.display = 'none';
     if(termTypeNow !== 'STAFF' && !termEnd.value){ err.textContent = 'Choose the date their access ends.'; err.style.display = ''; return; }
     if(termReason.value.trim().length < 5){ err.textContent = 'Say why the term is being changed.'; err.style.display = ''; return; }
+    var isPast = termTypeNow !== 'STAFF' && new Date(termEnd.value + 'T23:59:59+03:00').getTime() <= Date.now();
+    if(isPast && !window.confirm('This records a term that has already ended, so ' + (termBulk ? 'these ' + termBulk.length + ' accounts lock' : 'this account locks') + ' immediately and any open sessions end. Their events are kept. Continue?')) return;
+    var body = { accountType: termTypeNow, termStartsAt: termTypeNow === 'STAFF' || !termStart.value ? undefined : termStart.value, termEndsAt: termTypeNow === 'STAFF' ? null : termEnd.value, reason: termReason.value.trim(), confirmPast: isPast };
+    var req = termBulk ? API.post('/api/superadmin/admins/term-bulk', Object.assign({ ids: termBulk }, body)) : API.patch('/api/superadmin/admins/' + termTarget.id + '/term', body);
     btn.disabled = true;
-    API.patch('/api/superadmin/admins/' + termTarget.id + '/term', { accountType: termTypeNow, termEndsAt: termTypeNow === 'STAFF' ? null : termEnd.value, reason: termReason.value.trim() }).then(function(r){
+    req.then(function(r){
       btn.disabled = false;
       if(!r.data.ok){
         err.textContent = r.data.error === 'COUNTY_CAP_REACHED' ? 'There is no free place for another active admin (limit ' + r.data.cap + '). Disable someone first.' : (r.data.message || 'Could not save the term.');
@@ -925,10 +997,13 @@
         return;
       }
       closeDlg(termDialog);
+      if(termBulk){
+        picked = {};
+        window.alert(r.data.changed + (r.data.changed === 1 ? ' account' : ' accounts') + ' updated' + (r.data.locked ? ', ' + r.data.locked + ' locked because the term has ended' : '') + '.' + (r.data.failed.length ? '\n\nNot changed:\n' + r.data.failed.map(function(f){ return f.email + ': ' + f.message; }).join('\n') : ''));
+      }
       loadAdmins();
     }).catch(function(){ btn.disabled = false; err.textContent = 'Network error — could not reach the backend.'; err.style.display = ''; });
   });
-
   // --- Hand over events: a leaver's events go to the person taking over ---
   var handDialog = document.getElementById('handDialog');
   var handTarget = null;

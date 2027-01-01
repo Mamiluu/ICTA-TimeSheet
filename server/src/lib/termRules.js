@@ -61,22 +61,36 @@ export function nextNotice(user, now = Date.now()) {
   return owed.length ? Math.min(...owed) : null;
 }
 
-// What a super admin asked for, checked and tidied. { value: { accountType, termEndsAt } } or { error }.
-// A staff account has no end date. An intern with none given gets a year from `start`. Any other end must be
-// in the future and within MAX_TERM_MONTHS.
-export function checkTerm({ accountType, termEndsAt }, { now = new Date(), start = now } = {}) {
+// A plain date (2027-03-14) read as a moment in Kenya: the start of that day, or the end of it.
+function kenyaDay(str, endOfDay) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(str)) ? new Date(str + (endOfDay ? 'T23:59:59+03:00' : 'T00:00:00+03:00')) : new Date(str);
+}
+
+// What a super admin asked for, checked and tidied. { value: { accountType, termStartsAt, termEndsAt } } or { error }.
+// A staff account has no end date. An intern with none given gets a year from `start`. An end date has to be in
+// the future and within MAX_TERM_MONTHS, unless `allowPast` says the term being recorded is one that has already
+// run (an internship that ended last month): then any end date is fine, and a start date can be given with it.
+// termStartsAt is undefined when none was asked for, so the caller keeps whatever is on file.
+export function checkTerm({ accountType, termEndsAt, termStartsAt }, { now = new Date(), start = now, allowPast = false } = {}) {
   if (!ACCOUNT_TYPES.includes(accountType)) return { error: 'Choose staff, intern or contract.' };
-  if (accountType === 'STAFF') return { value: { accountType, termEndsAt: null } };
+  if (accountType === 'STAFF') return { value: { accountType, termStartsAt: null, termEndsAt: null } };
   let end;
   if (termEndsAt === undefined || termEndsAt === null || termEndsAt === '') {
     if (accountType !== 'INTERN') return { error: 'Give the date the contract ends.' };
     end = defaultTermEnd(start);
   } else {
     // A plain date means the end of that day in Kenya, so a term ending on the 14th lasts through the 14th.
-    end = /^\d{4}-\d{2}-\d{2}$/.test(String(termEndsAt)) ? new Date(termEndsAt + 'T23:59:59+03:00') : new Date(termEndsAt);
+    end = kenyaDay(termEndsAt, true);
     if (Number.isNaN(end.getTime())) return { error: 'That end date is not valid.' };
   }
-  if (end.getTime() <= now.getTime()) return { error: 'The end date has to be in the future.' };
+  let began;
+  if (termStartsAt !== undefined && termStartsAt !== null && termStartsAt !== '') {
+    began = kenyaDay(termStartsAt, false);
+    if (Number.isNaN(began.getTime())) return { error: 'That start date is not valid.' };
+    if (began.getTime() >= end.getTime()) return { error: 'The term has to start before it ends.' };
+    if (began.getTime() > now.getTime() + DAY_MS) return { error: 'The start date cannot be in the future.' };
+  }
+  if (end.getTime() <= now.getTime() && !allowPast) return { error: 'The end date has to be in the future.' };
   if (end.getTime() > addMonths(now, MAX_TERM_MONTHS).getTime()) return { error: `A term can run for at most ${MAX_TERM_MONTHS} months at a time. Renew it later instead.` };
-  return { value: { accountType, termEndsAt: end } };
+  return { value: { accountType, termStartsAt: began, termEndsAt: end } };
 }
