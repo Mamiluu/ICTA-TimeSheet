@@ -286,6 +286,7 @@
   .ev-toolbar input[type=search]{ flex:1 1 240px; min-width:0; font:inherit; font-size:13px; padding:9px 11px; border:1px solid #ccc; border-radius:6px; background:#fff; color:#1a1a1a; }
   .ev-toolbar select{ width:auto; margin:0; padding:9px 10px; }
   .ev-toolbar button{ margin:0; }
+  .term-note{ margin:0 0 16px; padding:11px 14px; border:1px solid #f0d49a; border-left:4px solid #d98a00; border-radius:10px; background:#fffaf0; color:#5c4a24; font-size:.9rem; line-height:1.5; }
   .det-presets{ display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 10px; }
   .det-presets button{ border:1px solid #d6d6d6; background:#fff; color:#333; border-radius:99px; padding:4px 12px; font:inherit; font-size:.82rem; cursor:pointer; margin:0; }
   .det-presets button:hover{ background:#f4f4f4; }
@@ -947,6 +948,23 @@
     var reviewer = user.access && user.access !== 'ATTENDANCE' && (user.paymentRole === 'AUTHORISER' || user.paymentRole === 'FINANCE');
     document.getElementById('navReview').style.display = reviewer ? '' : 'none';
   }
+  // An intern or contract holder is told, a month ahead, when their access ends and what to do before then.
+  function showTermNote(term){
+    var old = document.getElementById('termNote'); if(old) old.remove();
+    if(!term || !term.endsAt) return;
+    var left = Math.ceil((new Date(term.endsAt).getTime() - Date.now()) / 86400000);
+    if(left > 30 || left < 0) return;
+    var note = document.createElement('div');
+    note.id = 'termNote'; note.className = 'term-note'; note.setAttribute('role', 'status');
+    var when = new Date(term.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    var strong = document.createElement('strong');
+    strong.textContent = left <= 1 ? 'Your access ends today. ' : 'Your access ends on ' + when + ' (' + left + ' days). ';
+    note.appendChild(strong);
+    note.appendChild(document.createTextNode('Your events and their attendance stay on the system. Ask your department admin to hand them to the person taking over, or to extend your term.'));
+    var title = document.getElementById('viewTitle');
+    title.parentNode.insertBefore(note, title);
+  }
+
   function requireSession(){
     return API.get('/api/auth/me').then(function(r){
       if(r.status !== 200 || !r.data.ok){ location.href = 'login'; return null; }
