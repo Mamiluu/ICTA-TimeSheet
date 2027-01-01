@@ -115,13 +115,16 @@
   .adm-chips button.on{ background:var(--c-accent-wash); border-color:var(--c-accent); color:var(--c-accent-dark); font-weight:600; }
   .adm-chips button.on b{ color:var(--c-accent-dark); }
   .adm-chips button.warn b{ color:var(--c-warn); }
-  .pick-bar{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:12px 0 0; padding:10px 14px; border:1px solid var(--c-accent); border-radius:var(--r-md); background:var(--c-accent-wash); }
+  .pick-bar{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:12px 0 0; padding:10px 14px; border:1px solid var(--c-accent); border-radius:var(--r-md); background:#fff; }
   .pick-bar[hidden]{ display:none; }
   .pick-bar .spacer{ flex:1; }
   .pick-bar button{ margin:0; }
   .pick-all{ display:inline-flex; align-items:center; gap:7px; font-weight:400; font-size:13px; margin:0; }
   .pick-all input, .adm-pick{ width:auto; margin:0; accent-color:var(--c-accent); }
   .adm-pick{ flex:none; width:17px; height:17px; }
+  /* No glow around the tick boxes: the global input focus ring is for text fields. Keyboard focus still shows a thin outline. */
+  .adm-pick, .pick-all input{ box-shadow:none !important; outline:none; }
+  .adm-pick:focus-visible, .pick-all input:focus-visible{ outline:2px solid var(--c-accent); outline-offset:2px; }
   .hand-pick{ display:block; width:100%; margin:6px 0 4px; }
   .hand-count{ font-size:13px; color:var(--c-muted); margin:0 0 4px; }
 </style>
