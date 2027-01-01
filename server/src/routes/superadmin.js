@@ -317,10 +317,10 @@ async function changeTerm(req, admin, input) {
     }
     throw err;
   }
-  // A term that is already over locks the account now, quietly: the person is not emailed about something
-  // that happened months ago. Their events stay, and can be handed over next.
+  // A term that is already over locks the account now, and the person (and whoever looks after them) is told
+  // that their access has ended. Their events stay, and can be handed over next.
   if (pastEnd && ['ACTIVE', 'PENDING'].includes(updated.status)) {
-    await lockEndedAccount(updated, now, { notify: false });
+    await lockEndedAccount(updated, now);
     updated = await prisma.user.findUnique({ where: { id: admin.id } });
   }
   if (activation) {

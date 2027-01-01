@@ -438,7 +438,9 @@ export async function sendTermNoticeEmail(toEmail, d, brandIn = null) {
   const left = d.ended
     ? `${person} access ended on <strong>${when}</strong>.`
     : `${person} access ends on <strong>${when}</strong>, in ${d.daysLeft} ${d.daysLeft === 1 ? 'day' : 'days'}.`;
-  const next = d.forSelf
+  const next = d.forSelf && d.ended
+    ? 'Your account is now locked, so you can no longer sign in. Nothing you created is deleted: your events and their attendance stay on the system and will be handed to the person taking your place. If you think this is a mistake, please contact your department admin.'
+    : d.forSelf
     ? 'Please finish what you are doing and hand your events over to the person taking your place. Nothing you created is deleted: your events and their attendance stay on the system.'
     : d.ended
       ? 'The account has been locked. Nothing they created is deleted. Hand their events to another admin from <strong>County admins</strong>, then <strong>More</strong>, or renew the term there if the engagement continues.'

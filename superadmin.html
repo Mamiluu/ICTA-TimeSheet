@@ -929,7 +929,7 @@
     if(termTypeNow === 'STAFF'){ note.textContent = 'Staff have no end date. Their access stays until someone switches it off.'; return; }
     note.textContent = ended ? 'Renewing brings the account back with the same password. Their events are still where they left them.' : 'The account locks itself at the end of that day. Nothing they created is deleted.';
     if(termEnd.value && new Date(termEnd.value + 'T23:59:59+03:00').getTime() <= Date.now()){
-      past.textContent = 'That date has already passed. Saving records the term as ended and locks ' + (termBulk ? 'these accounts' : 'the account') + ' now, without emailing anyone. Nothing is deleted, and you can hand their events over next.';
+      past.textContent = 'That date has already passed. Saving records the term as ended and locks ' + (termBulk ? 'these accounts' : 'the account') + ' now, and emails ' + (termBulk ? 'each person' : 'them') + ' to say their access has ended. Nothing is deleted, and you can hand their events over next.';
       past.style.display = '';
     }
   }
@@ -985,7 +985,7 @@
     if(termTypeNow !== 'STAFF' && !termEnd.value){ err.textContent = 'Choose the date their access ends.'; err.style.display = ''; return; }
     if(termReason.value.trim().length < 5){ err.textContent = 'Say why the term is being changed.'; err.style.display = ''; return; }
     var isPast = termTypeNow !== 'STAFF' && new Date(termEnd.value + 'T23:59:59+03:00').getTime() <= Date.now();
-    if(isPast && !window.confirm('This records a term that has already ended, so ' + (termBulk ? 'these ' + termBulk.length + ' accounts lock' : 'this account locks') + ' immediately and any open sessions end. Their events are kept. Continue?')) return;
+    if(isPast && !window.confirm('This records a term that has already ended, so ' + (termBulk ? 'these ' + termBulk.length + ' accounts lock' : 'this account locks') + ' immediately, any open sessions end, and ' + (termBulk ? 'each person is' : 'they are') + ' emailed. Their events are kept. Continue?')) return;
     var body = { accountType: termTypeNow, termStartsAt: termTypeNow === 'STAFF' || !termStart.value ? undefined : termStart.value, termEndsAt: termTypeNow === 'STAFF' ? null : termEnd.value, reason: termReason.value.trim(), confirmPast: isPast };
     var req = termBulk ? API.post('/api/superadmin/admins/term-bulk', Object.assign({ ids: termBulk }, body)) : API.patch('/api/superadmin/admins/' + termTarget.id + '/term', body);
     btn.disabled = true;
